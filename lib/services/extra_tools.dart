@@ -41,11 +41,11 @@ class ExtraTools {
     }
     return result;
   }
-  static String _targetCloudPath(int year, int month) =>
-      'users/${account}/settings/monthlyTargets/${monthKey(year, month)}';
+  static String _targetCloudPath(String uid, int year, int month) =>
+      'users/$uid/settings/monthlyTargets/${monthKey(year, month)}';
 
-  static String _holidayCloudPath(int year, int month, int day) =>
-      'users/${account}/settings/holidays/${monthKey(year, month)}/${dateKey(year, month, day)}';
+  static String _holidayCloudPath(String uid, int year, int month, int day) =>
+      'users/$uid/settings/holidays/${monthKey(year, month)}/${dateKey(year, month, day)}';
 
   static Future<double> target(int year, int month) async {
     if (year < 1900 || year > 2100 || month < 1 || month > 12) {
@@ -54,7 +54,7 @@ class ExtraTools {
     final uid = account;
     final prefs = await SharedPreferences.getInstance();
     final key = 'ot_target_${uid}_${monthKey(year, month)}';
-    final cloud = await DatabaseService.readCloudSetting(_targetCloudPath(year, month));
+    final cloud = await DatabaseService.readCloudSetting(_targetCloudPath(uid, year, month));
     final cloudValue = double.tryParse('$cloud');
     if (cloudValue != null && cloudValue.isFinite && cloudValue > 0 && cloudValue <= 744) {
       await prefs.setDouble(key, cloudValue);
@@ -183,7 +183,7 @@ class ExtraTools {
     if (!saved) throw StateError('Could not save local holiday');
     try {
       await DatabaseService.queueUserSetting(
-        _holidayCloudPath(year, month, day),
+        _holidayCloudPath(uid, year, month, day),
         value: true,
         remove: remove,
       );
