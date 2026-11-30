@@ -95,7 +95,7 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
       if (profile != null) {
         Navigator.pushReplacement(
           context,
-          MaterialPageRoute(builder: (_) => HomeScreen(profile: profile)),
+          MaterialPageRoute(builder: (_) => HomeScreen(profile: profile!)),
         );
       } else {
         setState(() => _err = 'প্রোফাইল পাওয়া যায়নি');
