@@ -3,20 +3,28 @@ rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
     match /users/{userId}/profile/{fileName} {
+      function validAvatarName(name) {
+        return name.matches('^avatar[.](jpg|png|webp)$');
+      }
+
+      function validAvatarType(contentType) {
+        return contentType.matches('^image/(jpeg|png|webp)$');
+      }
+
       allow read: if request.auth != null
                   && request.auth.uid == userId
-                  && fileName.matches(/^avatar\.(jpg|png|webp)$/);
+                  && validAvatarName(fileName);
 
       allow create, update: if request.auth != null
                             && request.auth.uid == userId
-                            && fileName.matches(/^avatar\.(jpg|png|webp)$/)
+                            && validAvatarName(fileName)
                             && request.resource != null
                             && request.resource.size < 5 * 1024 * 1024
-                            && request.resource.contentType.matches('image/(jpeg|png|webp)');
+                            && validAvatarType(request.resource.contentType);
 
       allow delete: if request.auth != null
                     && request.auth.uid == userId
-                    && fileName.matches(/^avatar\.(jpg|png|webp)$/);
+                    && validAvatarName(fileName);
     }
   }
 }
