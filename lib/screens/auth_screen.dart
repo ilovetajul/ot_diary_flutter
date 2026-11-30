@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../app_theme.dart';
 import '../models/user_profile.dart';
 import '../services/database_service.dart';
+import '../services/registration_recovery_service.dart';
 import '../utils/profile_input_validator.dart';
 import 'home_screen.dart';
 
@@ -85,7 +86,10 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
         email: _loginEmail.text.trim(),
         password: _loginPass.text,
       );
-      final profile = await DatabaseService.getProfile();
+      var profile = await DatabaseService.getProfile();
+      if (profile == null) {
+        profile = await RegistrationRecoveryService.recoverForSignedInUser();
+      }
       if (!mounted) return;
 
       if (profile != null) {
@@ -97,7 +101,9 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
         setState(() => _err = 'প্রোফাইল পাওয়া যায়নি');
       }
     } on FirebaseAuthException {
-      setState(() => _err = 'ইমেইল বা পাসওয়ার্ড ভুল');
+      if (mounted) setState(() => _err = 'ইমেইল বা পাসওয়ার্ড ভুল');
+    } catch (error) {
+      if (mounted) setState(() => _err = 'প্রোফাইল লোড/পুনরুদ্ধার করা যায়নি। ইন্টারনেট পরীক্ষা করে আবার চেষ্টা করুন।');
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -105,8 +111,8 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
 
   Future<void> _register() async {
     if (_loading) return;
-    if (_regName.text.isEmpty ||
-        _regEmail.text.isEmpty ||
+    if (_regName.text.trim().isEmpty ||
+        _regEmail.text.trim().isEmpty ||
         _regPass.text.isEmpty) {
       setState(() => _err = 'সব তথ্য পূরণ করুন');
       return;
@@ -128,27 +134,33 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
       return;
     }
 
+    final profile = UserProfile(
+      name: _regName.text.trim(),
+      idNo: _regId.text.trim(),
+      basic: basic,
+      allowance: allowance,
+      rate: rate,
+      email: email,
+    );
+
     setState(() {
       _loading = true;
       _err = '';
     });
 
     try {
-      await FirebaseAuth.instance.createUserWithEmailAndPassword(
+      // Save a password-free draft before account creation; bind it to the
+      // Firebase UID immediately after successful account creation.
+      await RegistrationRecoveryService.saveDraft(email, profile);
+      final credential = await FirebaseAuth.instance.createUserWithEmailAndPassword(
         email: email,
         password: _regPass.text,
       );
-
-      final profile = UserProfile(
-        name: _regName.text.trim(),
-        idNo: _regId.text.trim(),
-        basic: basic,
-        allowance: allowance,
-        rate: rate,
-        email: email,
-      );
-
+      final uid = credential.user?.uid ?? FirebaseAuth.instance.currentUser?.uid;
+      if (uid == null) throw StateError('Account UID unavailable');
+      await RegistrationRecoveryService.bindDraftToUid(email, uid, profile);
       await DatabaseService.saveProfile(profile);
+      await RegistrationRecoveryService.clearDraft(email, uid: uid);
       if (!mounted) return;
 
       Navigator.pushReplacement(
@@ -156,6 +168,9 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
         MaterialPageRoute(builder: (_) => HomeScreen(profile: profile)),
       );
     } on FirebaseAuthException catch (error) {
+      if (error.code == 'email-already-in-use') {
+        await RegistrationRecoveryService.clearDraft(email);
+      }
       if (mounted) {
         setState(() {
           _err = error.code == 'email-already-in-use'
@@ -164,9 +179,29 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
         });
       }
     } catch (error) {
+      // If Firebase account creation succeeded but the first profile write
+      // failed, bind/retry once. If still unsuccessful, keep UID draft so
+      // the next login can recover the profile safely.
+      final user = FirebaseAuth.instance.currentUser;
+      if (user?.uid != null && user?.email?.trim().toLowerCase() == email.toLowerCase()) {
+        try {
+          await RegistrationRecoveryService.bindDraftToUid(email, user!.uid, profile);
+          await DatabaseService.saveProfile(profile);
+          await RegistrationRecoveryService.clearDraft(email, uid: user.uid);
+          if (mounted) {
+            Navigator.pushReplacement(
+              context,
+              MaterialPageRoute(builder: (_) => HomeScreen(profile: profile)),
+            );
+          }
+          return;
+        } catch (_) {
+          // Keep recovery draft for login-time retry.
+        }
+      }
       if (mounted) {
         setState(() => _err =
-            'অ্যাকাউন্ট তৈরি হতে পারে, কিন্তু প্রোফাইল সেভ নিশ্চিত হয়নি। একই ইমেইল দিয়ে লগইন করে প্রোফাইল পুনরুদ্ধার/সেভ চেষ্টা করুন।');
+            'প্রোফাইল সেভ নিশ্চিত হয়নি। একই অ্যাকাউন্টে লগইন করলে UID-ভিত্তিক recovery draft থেকে পুনরুদ্ধারের চেষ্টা হবে।');
       }
     } finally {
       if (mounted) setState(() => _loading = false);
