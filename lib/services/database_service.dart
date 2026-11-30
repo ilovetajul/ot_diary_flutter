@@ -46,6 +46,7 @@ class DatabaseService {
   static int _queueRevision = 0;
   static Future<void> _queueLock = Future<void>.value();
   static Timer? _syncRetryTimer;
+  static String? _syncRetryUid;
   static int _syncRetryAttempt = 0;
   static String? _syncBlockedUid;
   static String? _syncRecoveryUid;
@@ -320,6 +321,7 @@ class DatabaseService {
       _syncRetryAttempt = 0;
       _syncRetryTimer?.cancel();
       _syncRetryTimer = null;
+      _syncRetryUid = syncUid;
     }
     if (_syncRecoveryUid == syncUid) {
       _syncStatus = 'recovery_required';
@@ -436,6 +438,7 @@ class DatabaseService {
         _syncRetryAttempt = 0;
         _syncRetryTimer?.cancel();
         _syncRetryTimer = null;
+        _syncRetryUid = syncUid;
         var pending = true;
         try {
           pending = await hasPendingChanges();
@@ -454,11 +457,24 @@ class DatabaseService {
   }
 
   static void _scheduleSyncRetry(String userId) {
-    if (_syncRetryTimer?.isActive ?? false) return;
+    // A timer belonging to a previous account must not suppress this UID's
+    // retry. Keep only one active worker/timer, but transfer timer ownership
+    // safely when the signed-in account changes.
+    if (_syncRetryUid != userId) {
+      _syncRetryTimer?.cancel();
+      _syncRetryTimer = null;
+      _syncRetryAttempt = 0;
+      _syncRetryUid = userId;
+    } else if (_syncRetryTimer?.isActive ?? false) {
+      return;
+    }
+
     _syncRetryAttempt++;
     final exponent = (_syncRetryAttempt - 1).clamp(0, 6);
     final delaySeconds = 1 << exponent;
     _syncRetryTimer = Timer(Duration(seconds: delaySeconds), () {
+      if (_syncRetryUid != userId) return;
+      _syncRetryTimer = null;
       if (_auth.currentUser?.uid == userId &&
           _connected &&
           _syncBlockedUid != userId) {
