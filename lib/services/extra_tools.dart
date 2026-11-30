@@ -169,9 +169,10 @@ class ExtraTools {
       final raw = prefs.getString(key);
       if (raw == null) continue;
       final decoded = decodeDays(jsonDecode(raw), month);
-      ot.putIfAbsent(month, () => <String, double>{}).addAll(
-        {for (final entry in decoded.entries) entry.key: entry.value},
-      );
+      final combined = ot.putIfAbsent(month, () => <String, double>{});
+      for (final entry in decoded.entries) {
+        combined.putIfAbsent(entry.key, () => entry.value);
+      }
     }
     if (profile == null) {
       final cached = prefs.getString('profile_$uid');
@@ -283,6 +284,23 @@ class ExtraTools {
       final valid = decodeDays(days, entry.key as String);
       if (valid.length != days.length) throw const FormatException('Invalid day or hours');
       result[entry.key as String] = valid;
+    }
+    final pending = backup['pendingOperations'];
+    if (pending != null) {
+      if (pending is! List || pending.length > 10000) {
+        throw const FormatException('Invalid pending operation list');
+      }
+      for (final rawOperation in pending) {
+        if (rawOperation is! Map) {
+          throw const FormatException('Invalid pending operation');
+        }
+        final path = rawOperation['path']?.toString() ?? '';
+        final operation = rawOperation['operation'];
+        if (!path.startsWith('users/$uid/') ||
+            !['set', 'update', 'remove'].contains(operation)) {
+          throw const FormatException('Pending operation UID/path mismatch');
+        }
+      }
     }
     return result;
   }
