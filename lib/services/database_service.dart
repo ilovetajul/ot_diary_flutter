@@ -841,6 +841,60 @@ class DatabaseService {
     return queued;
   }
 
+  /// Queue a missing profile field without overwriting an existing cloud
+  /// field. Uses RTDB setIfAbsent transaction semantics and UID-owned cache.
+  static Future<bool> queueRestoreProfileField(
+    String field,
+    Object value,
+  ) async {
+    const allowed = <String>{
+      'name', 'idNo', 'basic', 'allowance', 'rate', 'email',
+    };
+    if (!allowed.contains(field)) {
+      throw ArgumentError.value(field, 'field', 'Unsupported profile field');
+    }
+    final userId = _auth.currentUser?.uid;
+    if (userId == null) throw StateError('No authenticated account');
+    final path = 'users/$userId/profile/$field';
+    var queued = false;
+    await _withQueueLock<void>((queue, prefs) async {
+      if (_auth.currentUser?.uid != userId) throw StateError('Account changed');
+      final cacheKey = _profileKey(userId);
+      final raw = prefs.getString(cacheKey);
+      Map<String, dynamic> local = <String, dynamic>{};
+      if (raw != null && raw.isNotEmpty) {
+        try {
+          local = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+        } catch (_) {
+          throw StateError('Local profile cache is malformed; preserve it and recover before restore');
+        }
+      }
+      final current = local[field];
+      final missingLocal = current == null ||
+          (current is String && current.trim().isEmpty);
+      final valueToQueue = missingLocal ? value : current;
+      if (missingLocal) {
+        local[field] = value;
+        final saved = await prefs.setString(cacheKey, jsonEncode(local));
+        if (!saved) throw StateError('Could not save restored profile cache');
+      }
+      // Do not replace an existing user edit already waiting in the queue.
+      if (!queue.containsKey(path)) {
+        queue[path] = <String, dynamic>{
+          'operation': 'setIfAbsent',
+          'value': valueToQueue,
+        };
+        _queueRevision++;
+        queued = true;
+      }
+      if (!_connected) _syncStatus = 'waiting_to_sync';
+    }, userId: userId);
+    if (_connected && _auth.currentUser?.uid == userId) {
+      unawaited(syncPendingWrites());
+    }
+    return queued;
+  }
+
   static Future<void> resetMonth(int year, int month) async {
     final userId = _auth.currentUser?.uid;
     if (userId == null) return;
