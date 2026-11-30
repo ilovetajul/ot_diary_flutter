@@ -390,6 +390,47 @@ class DatabaseService {
     }
   }
 
+  /// Queue a UID-scoped settings write using the same durable offline queue.
+  static Future<void> queueUserSetting(
+    String path, {
+    Object? value,
+    bool remove = false,
+  }) async {
+    final userId = _auth.currentUser?.uid;
+    if (userId == null || !path.startsWith('users/$userId/settings/')) {
+      throw StateError('Settings path is not scoped to the signed-in UID');
+    }
+    await _withQueueLock<void>((queue, prefs) async {
+      if (_auth.currentUser?.uid != userId) throw StateError('Account changed');
+      queue[path] = <String, dynamic>{
+        'operation': remove ? 'remove' : 'set',
+        'value': remove ? null : value,
+      };
+      _queueRevision++;
+    }, userId: userId);
+    if (_connected && _auth.currentUser?.uid == userId) {
+      unawaited(syncPendingWrites());
+    } else {
+      _syncStatus = 'waiting_to_sync';
+    }
+  }
+
+  /// Returns null when offline, pending locally, missing in cloud, or unreadable.
+  /// Callers retain their local cache in those cases.
+  static Future<Object?> readCloudSetting(String path) async {
+    final userId = _auth.currentUser?.uid;
+    if (userId == null || !_connected ||
+        !path.startsWith('users/$userId/settings/')) return null;
+    if (await _hasPendingPrefix(path, userId: userId)) return null;
+    try {
+      final snapshot = await _db.ref(path).get().timeout(const Duration(seconds: 8));
+      if (_auth.currentUser?.uid != userId || !snapshot.exists) return null;
+      return snapshot.value;
+    } catch (_) {
+      return null;
+    }
+  }
+
   static Future<bool> hasPendingChanges() async {
     final userId = _auth.currentUser?.uid;
     if (userId == null) return false;
