@@ -1,3 +1,10 @@
+def releaseStoreFile = System.getenv("OT_DIARY_RELEASE_KEYSTORE_PATH")
+def releaseStorePassword = System.getenv("OT_DIARY_RELEASE_KEYSTORE_PASSWORD")
+def releaseKeyAlias = System.getenv("OT_DIARY_RELEASE_KEY_ALIAS")
+def releaseKeyPassword = System.getenv("OT_DIARY_RELEASE_KEY_PASSWORD")
+def releaseSigningReady = [releaseStoreFile, releaseStorePassword, releaseKeyAlias, releaseKeyPassword]
+        .every { it != null && !it.trim().isEmpty() }
+
 plugins {
     id "com.android.application"
     id "kotlin-android"
@@ -5,6 +12,16 @@ plugins {
 }
 
 android {
+    signingConfigs {
+        if (releaseSigningReady) {
+            release {
+                storeFile file(releaseStoreFile)
+                storePassword releaseStorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
+            }
+        }
+    }
     namespace "com.otdiary.app"
     compileSdk 36
     ndkVersion "28.2.13676358"
@@ -31,8 +48,11 @@ android {
 
     buildTypes {
         release {
-            // Debug signing is retained only for test builds.
-            // Production release signing must use the verified private keystore.
+            // Never fall back to the debug certificate. Without configured
+            // private signing material, Gradle produces an unsigned test APK.
+            if (releaseSigningReady) {
+                signingConfig signingConfigs.release
+            }
             minifyEnabled false
             shrinkResources false
         }
