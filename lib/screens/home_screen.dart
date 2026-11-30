@@ -166,9 +166,7 @@ class _HomeScreenState extends State<HomeScreen> {
       await ExtraTools.publishWidget(_currentYear, _currentMonth + 1, _otData);
       if (!mounted) return;
       _showToast(
-        DatabaseService.isOnline
-            ? 'OT সেভ হয়েছে'
-            : 'ডিভাইসে সেভ হয়েছে — অনলাইন হলে Firebase-এ Sync হবে',
+        'ডিভাইসে সেভ হয়েছে — ${DatabaseService.syncStatusLabel}',
       );
     } catch (error) {
       if (!mounted) return;
