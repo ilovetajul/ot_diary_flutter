@@ -88,17 +88,60 @@ class ExtraTools {
 
   // Full online snapshot when the server is reachable; otherwise explicitly partial.
   // Apply durable local pending operations, including deletes, over that snapshot.
+  /// Validates the cloud user node before marking a backup complete.
+  /// A missing OT node is a valid empty diary; profile and OT must otherwise
+  /// have the expected shape and all present records must be valid.
+  static bool isCompleteCloudSnapshot(Object? raw) {
+    if (raw is! Map) return false;
+    final profile = raw['profile'];
+    if (profile is! Map) return false;
+    final name = profile['name']?.toString().trim() ?? '';
+    final email = profile['email']?.toString().trim() ?? '';
+    if (name.isEmpty || email.isEmpty || !email.contains('@')) return false;
+    for (final field in ['basic', 'allowance', 'rate']) {
+      final value = double.tryParse('${profile[field]}');
+      if (value == null || !value.isFinite || value < 0) return false;
+    }
+    final ot = raw['ot'];
+    if (ot == null) return true;
+    if (ot is! Map) return false;
+    for (final entry in ot.entries) {
+      final month = '${entry.key}';
+      if (!validMonth(month) || (entry.value is! Map && entry.value is! List)) {
+        return false;
+      }
+      final decoded = decodeDays(entry.value, month);
+      final sourceCount = entry.value is Map
+          ? (entry.value as Map).length
+          : (entry.value as List).where((value) => value != null).length;
+      if (decoded.length != sourceCount) return false;
+    }
+    return true;
+  }
+
+  // Full online snapshot when cloud structure is valid; otherwise explicitly
+  // partial. Local cache and durable pending operations are included as data.
   static Future<Map<String, dynamic>> snapshot() async {
     final uid = account;
     final prefs = await SharedPreferences.getInstance();
     final ot = <String, Map<String, double>>{};
     Map<String, dynamic>? profile;
-    var complete = false;
+    var cloudComplete = false;
+    String reason = 'ক্লাউড ডেটা পাওয়া যায়নি; লোকাল ডেটা থেকে আংশিক ব্যাকআপ তৈরি হয়েছে।';
+
     if (DatabaseService.isOnline) {
       try {
-        final value = await FirebaseDatabase.instance.ref('users/$uid').get().timeout(const Duration(seconds: 8));
+        final value = await FirebaseDatabase.instance
+            .ref('users/$uid')
+            .get()
+            .timeout(const Duration(seconds: 8));
         final raw = value.value;
+        if (account != uid) throw StateError('Account changed');
         if (raw is Map) {
+          final cloudProfile = raw['profile'];
+          if (cloudProfile is Map) {
+            profile = Map<String, dynamic>.from(cloudProfile);
+          }
           final months = raw['ot'];
           if (months is Map) {
             for (final entry in months.entries) {
@@ -106,56 +149,126 @@ class ExtraTools {
               if (validMonth(key)) ot[key] = decodeDays(entry.value, key);
             }
           }
-          if (raw['profile'] is Map) profile = Map<String, dynamic>.from(raw['profile'] as Map);
+          cloudComplete = isCompleteCloudSnapshot(raw);
         }
-        complete = true;
-      } catch (_) { /* Offline fallback below. */ }
-    }
-    if (account != uid) throw StateError('Account changed');
-    final prefix = 'ot_${uid}_';
-    if (!complete) {
-      for (final k in prefs.getKeys().where((k) => k.startsWith(prefix))) {
-        final month = k.substring(prefix.length);
-        if (validMonth(month)) {
-          final value = prefs.getString(k);
-          if (value != null) ot[month] = decodeDays(jsonDecode(value), month);
-        }
+        reason = cloudComplete
+            ? 'ক্লাউড Profile ও OT কাঠামো যাচাই হয়েছে।'
+            : 'ক্লাউডে Profile/OT কাঠামো অসম্পূর্ণ বা অবৈধ; লোকাল ডেটা যুক্ত করা হয়েছে।';
+      } catch (error) {
+        if (account != uid) rethrow;
+        reason = 'ক্লাউড পড়তে সমস্যা হয়েছে; লোকাল ডেটা যুক্ত করা হয়েছে।';
       }
-      final cached = prefs.getString('profile_$uid');
-      if (cached != null) profile = Map<String, dynamic>.from(jsonDecode(cached) as Map);
     }
+
+    if (account != uid) throw StateError('Account changed');
+    // Add local months missing from cloud; cloud values remain the base.
+    final prefix = 'ot_${uid}_';
+    for (final key in prefs.getKeys().where((key) => key.startsWith(prefix))) {
+      final month = key.substring(prefix.length);
+      if (!validMonth(month)) continue;
+      final raw = prefs.getString(key);
+      if (raw == null) continue;
+      final decoded = decodeDays(jsonDecode(raw), month);
+      ot.putIfAbsent(month, () => <String, double>{}).addAll(
+        {for (final entry in decoded.entries) entry.key: entry.value},
+      );
+    }
+    if (profile == null) {
+      final cached = prefs.getString('profile_$uid');
+      if (cached != null) {
+        profile = Map<String, dynamic>.from(jsonDecode(cached) as Map);
+      }
+    }
+
+    // Preserve the exact durable queue in the backup, without credentials.
+    // Its operations are also applied to the consolidated OT/profile data.
+    final pendingOperations = <Map<String, dynamic>>[];
     final rawQueue = prefs.getString('ot_pending_sync_$uid');
-    if (rawQueue != null) {
-      final queue = jsonDecode(rawQueue) as Map;
-      final pathPrefix = 'users/$uid/ot/';
-      for (final entry in queue.entries) {
+    if (rawQueue != null && rawQueue.isNotEmpty) {
+      final decodedQueue = jsonDecode(rawQueue);
+      if (decodedQueue is! Map) {
+        throw const FormatException('Pending queue malformed; original queue preserved.');
+      }
+      for (final entry in decodedQueue.entries) {
         final path = '${entry.key}';
-        if (entry.value is! Map) continue;
-        final item = entry.value as Map;
-        if (path == 'users/$uid/profile' && item['operation'] == 'update' && item['value'] is Map) {
-          profile = {...?profile, ...Map<String, dynamic>.from(item['value'] as Map)};
+        if (!path.startsWith('users/$uid/')) {
+          throw const FormatException('Pending queue contains a foreign account path.');
         }
+        if (entry.value is! Map) {
+          throw const FormatException('Pending queue operation malformed.');
+        }
+        final item = Map<String, dynamic>.from(entry.value as Map);
+        final operation = item['operation'];
+        if (!['set', 'update', 'remove'].contains(operation)) {
+          throw const FormatException('Pending queue operation is unknown.');
+        }
+        pendingOperations.add(<String, dynamic>{
+          'path': path,
+          'operation': operation,
+          if (operation != 'remove') 'value': item['value'],
+        });
+        if (path == 'users/$uid/profile' &&
+            operation == 'update' &&
+            item['value'] is Map) {
+          profile = <String, dynamic>{
+            ...?profile,
+            ...Map<String, dynamic>.from(item['value'] as Map),
+          };
+        }
+        final pathPrefix = 'users/$uid/ot/';
         if (!path.startsWith(pathPrefix)) continue;
         final parts = path.substring(pathPrefix.length).split('/');
-        if (!validMonth(parts[0])) continue;
-        if (parts.length == 1 && item['operation'] == 'remove') ot.remove(parts[0]);
-        if (parts.length == 2) {
+        if (parts.isEmpty || !validMonth(parts.first)) continue;
+        if (parts.length == 1 && operation == 'remove') {
+          ot.remove(parts.first);
+        } else if (parts.length == 2) {
           final month = ot.putIfAbsent(parts[0], () => <String, double>{});
-          if (item['operation'] == 'remove') { month.remove(parts[1]); }
-          else { month.addAll(decodeDays({parts[1]: item['value']}, parts[0])); }
+          if (operation == 'remove') {
+            month.remove(parts[1]);
+          } else if (operation == 'set') {
+            final decoded = decodeDays({parts[1]: item['value']}, parts[0]);
+            if (decoded.isEmpty) {
+              throw const FormatException('Pending OT value is invalid.');
+            }
+            month.addAll(decoded);
+          }
         }
       }
     }
+
     final targets = <String, double>{};
     final targetPrefix = 'ot_target_${uid}_';
-    for (final k in prefs.getKeys().where((k) => k.startsWith(targetPrefix))) {
-      final month = k.substring(targetPrefix.length);
-      final value = prefs.getDouble(k);
-      if (validMonth(month) && value != null && value.isFinite && value > 0 && value <= 744) targets[month] = value;
+    for (final key in prefs.getKeys().where((key) => key.startsWith(targetPrefix))) {
+      final month = key.substring(targetPrefix.length);
+      final value = prefs.getDouble(key);
+      if (validMonth(month) && value != null && value.isFinite && value > 0 && value <= 744) {
+        targets[month] = value;
+      }
     }
-    return {'format': 'ot-diary-backup-v1', 'uid': uid, 'complete': complete,
-      'createdAt': DateTime.now().toIso8601String(), 'profile': profile, 'ot': ot,
-      'targets': targets, 'holidays': prefs.getStringList('ot_holidays_$uid') ?? <String>[]};
+    final holidays = prefs.getStringList('ot_holidays_$uid') ?? <String>[];
+    final pendingPhoto = prefs.getString('ot_pending_profile_photo_$uid');
+    final hasPendingPhoto = pendingPhoto != null && pendingPhoto.isNotEmpty;
+    final complete = cloudComplete && !hasPendingPhoto;
+    if (hasPendingPhoto) {
+      reason = 'Profile Photo Upload Pending; ছবির মূল ফাইল JSON-এ নেই, তাই ব্যাকআপ আংশিক।';
+    } else if (!complete && reason.isEmpty) {
+      reason = 'সব প্রয়োজনীয় Cloud Data যাচাই করা যায়নি।';
+    }
+
+    return <String, dynamic>{
+      'format': 'ot-diary-backup-v1',
+      'uid': uid,
+      'complete': complete,
+      'status': complete ? 'COMPLETE' : 'PARTIAL',
+      'reason': complete ? 'ক্লাউড ডেটা ও pending operations যাচাই/একত্র করা হয়েছে।' : reason,
+      'createdAt': DateTime.now().toIso8601String(),
+      'profile': profile,
+      'ot': ot,
+      'targets': targets,
+      'holidays': holidays,
+      'pendingOperations': pendingOperations,
+      'pendingPhotoUpload': hasPendingPhoto,
+    };
   }
   static Map<String, Map<String, double>> validatedBackup(Map<String, dynamic> backup, String uid) {
     if (backup['format'] != 'ot-diary-backup-v1' || backup['uid'] != uid || backup['ot'] is! Map) {
