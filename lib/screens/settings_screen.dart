@@ -656,7 +656,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             FutureBuilder<bool>(
               future: DatabaseService.hasPendingChanges(),
               builder: (context, snapshot) {
-                final pending = snapshot.data ?? false;
+                final pending = snapshot.hasError || snapshot.data != false;
                 return ListTile(
                   leading: Icon(
                     pending
@@ -666,8 +666,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                   title: const Text('Sync অবস্থা'),
                   subtitle: Text(
-                    pending
-                        ? DatabaseService.syncStatusLabel
+                    snapshot.hasError
+                        ? 'Sync Failed — Pending Queue পড়তে সমস্যা: ${snapshot.error}'
                         : DatabaseService.syncStatusLabel,
                     style: TextStyle(
                       color: AppColors.muted,
