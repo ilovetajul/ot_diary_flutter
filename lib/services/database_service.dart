@@ -395,6 +395,7 @@ class DatabaseService {
     String path, {
     Object? value,
     bool remove = false,
+    bool onlyIfAbsent = false,
   }) async {
     final userId = _auth.currentUser?.uid;
     if (userId == null || !path.startsWith('users/$userId/settings/')) {
@@ -402,11 +403,13 @@ class DatabaseService {
     }
     await _withQueueLock<void>((queue, prefs) async {
       if (_auth.currentUser?.uid != userId) throw StateError('Account changed');
-      queue[path] = <String, dynamic>{
-        'operation': remove ? 'remove' : 'set',
-        'value': remove ? null : value,
-      };
-      _queueRevision++;
+      if (!onlyIfAbsent || !queue.containsKey(path)) {
+        queue[path] = <String, dynamic>{
+          'operation': remove ? 'remove' : 'set',
+          'value': remove ? null : value,
+        };
+        _queueRevision++;
+      }
     }, userId: userId);
     if (_connected && _auth.currentUser?.uid == userId) {
       unawaited(syncPendingWrites());
