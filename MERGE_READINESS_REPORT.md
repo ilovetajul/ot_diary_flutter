@@ -69,3 +69,10 @@ Previous reports did not use this numeric scale, so a numeric before/after compa
 - `pubspec.lock` generated as CI artifact but not tracked in repository.
 
 **Production decision: NO-GO.** Do not merge/deploy until release gates are verified and user approval is given.
+
+
+## 2.2.3.1 correction gate
+
+PR #4 OPEN, NOT MERGED; base fix/ot-diary-v2.2.2-final-stability. Source head at report: 84a593fe3abf923f50d1f07596f9682f4b9d965e. Run #168 Analyze/tests/coverage/Rules PASS; APK build IN PROGRESS. Safe Build #227 Rules PASS, Debug build IN PROGRESS; signing blocked. Live Rules NOT VERIFIED; device/offline/reboot/two-device tests NOT TESTED. pubspec.lock generated but not committed; npm lock absent. Full conflict table/partial failure detail incomplete.
+
+**NO-GO. Do not merge or deploy.**

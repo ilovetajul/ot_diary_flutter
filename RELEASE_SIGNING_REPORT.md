@@ -17,3 +17,8 @@ Do not uninstall the currently installed app. Back up local OT/Profile data befo
 - Run #116 produced an **unsigned release-mode test APK** (artifact ID `15371721346`); it is not production signed and is not update-compatible with an existing signed app.
 - Production keystore and expected certificate SHA-256 were not supplied/verified in this execution. Production signing remains **BLOCKED**.
 - Do not uninstall the current app. Do not attempt update installation until matching certificate is confirmed and the signed APK passes `apksigner verify --verbose --print-certs`.
+
+
+## 2.2.3.1
+
+VersionName 2.2.3.1, versionCode 7; pubspec SemVer 2.2.3+7; applicationId com.otdiary.app. Production signing BLOCKED: no private keystore or matching certificate supplied. Safe Build's production gate must fail when signing unavailable. Do not uninstall current app or install unsigned APK as update.

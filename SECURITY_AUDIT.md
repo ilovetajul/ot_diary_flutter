@@ -58,3 +58,10 @@
 - No production Firebase data was written.
 
 Security status: **PARTIALLY VERIFIED; production NO-GO.**
+
+
+## 2.2.3.1 correction
+
+UID-bound field-level profile restore, sensitive-field filtering, durable setIfAbsent OT restore and no non-cancelling RTDB/photo mutation timeout. Run #168 Emulator Rules PASS. CI remains contents:read and checkout credentials disabled; no secrets committed.
+
+BLOCKED: production signing/live Rules. NOT TESTED: device, account-switch, reboot/offline/two-device. PARTIALLY VERIFIED; production NO-GO.

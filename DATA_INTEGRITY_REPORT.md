@@ -21,3 +21,15 @@
 - Force-stop/reboot, race injection, restore partial failure and multi-device conflict tests: NOT TESTED.
 
 **Data integrity: PARTIALLY VERIFIED. Production NO-GO.**
+
+
+## 2.2.3.1 correction
+
+- OT offline restore uses UID-owned durable setIfAbsent; cloud values are not overwritten.
+- Targets preserve local values when cloud is missing; cloud values rebuild missing local cache.
+- Holiday restore deduplicates, queues local dates missing in cloud and respects false tombstones.
+- Profile restore queues missing fields only; sensitive fields/photo bytes excluded.
+- SharedPreferences journal remains recoverable multi-key protocol, not atomic DB transaction.
+- Run #168 Analyze/tests/coverage/Rules PASS; APK build IN PROGRESS. Crash/partial-failure/multi-device tests NOT TESTED.
+
+Status PARTIALLY VERIFIED; production NO-GO.

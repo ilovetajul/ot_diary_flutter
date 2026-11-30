@@ -33,3 +33,15 @@
 - Firebase Rules Emulator: 12 PASS, 0 FAIL.
 - Run #116 passed Analyze, 18 Flutter tests, coverage generation, Debug APK and unsigned release-mode APK.
 - Production signing, live Firebase Rules and physical-device validation remain blocked/not tested.
+
+
+## 2.2.3.1 — Final data-integrity corrections (candidate)
+
+- Holiday calendar/leap-year validation and duplicate normalization.
+- Additive target/holiday local-cloud merge; preserve tombstones.
+- Offline durable OT restore and missing-only profile-field restore.
+- Selectable restore preview/result summary.
+- Removed non-cancelling RTDB/photo mutation timeout.
+- Android versionName 2.2.3.1/code 7; Flutter SemVer 2.2.3+7.
+
+Run #168 Analyze/tests/coverage/Rules PASS; APK build IN PROGRESS. Signing/live Rules/device verification remain open.

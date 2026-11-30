@@ -25,3 +25,10 @@ Additional source changes:
 - OT rollback restores the last persisted value; input locks during save and dirty entries commit before month switch.
 
 These are source/CI verified, not real offline integration evidence. Force-stop/reboot, reconnect, account switch, photo upload race and two-device conflict remain NOT TESTED.
+
+
+## 2.2.3.1 update
+
+Offline OT restore queues UID-owned setIfAbsent operations and preserves local values. Target/Holiday restore queues idempotent settings; restore requires no pre-existing pending queue. Profile fields use field-level setIfAbsent. RTDB/photo mutations are awaited without non-cancelling timeouts.
+
+Run #168 Analyze/tests/coverage/Rules PASS; APK build IN PROGRESS. Force-stop/reboot/reconnect/account-switch/two-device tests NOT TESTED.

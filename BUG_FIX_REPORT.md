@@ -56,3 +56,8 @@ Source commit: `afa9e60b27a83bf23975cc95a4280b3c8226ea7a`
 Run #116 PASS: Analyze, 18 Flutter tests, coverage generation, Debug and unsigned release-mode APK. Emulator: 12 PASS/0 FAIL.
 
 Open: production signing, live Rules deployment, committed `pubspec.lock`, restore preview/full profile restore, true cloud/local snapshot consistency, and integration/device tests.
+
+
+## 2.2.3.1 correction
+
+Fixed holiday regex/calendar validation and duplicate dates; additive target/holiday sync; offline OT restore queue; missing-only profile restore; non-cancelling RTDB/photo mutation timeout race; Firebase holiday date rules. Added selectable restore preview and result summary. Run #168: Analyze, Flutter tests, coverage and Rules PASS; APK build IN PROGRESS. Signing/live Rules/device tests remain blocked/not tested.

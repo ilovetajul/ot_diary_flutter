@@ -21,3 +21,8 @@ Cases passed:
 - Own avatar upload allowed; foreign UID, invalid filename/MIME, >=5 MiB and unauthenticated upload denied.
 
 **Live Rules: NOT DEPLOYED / NOT VERIFIED.** No production Firebase data was written.
+
+
+## 2.2.3.1 Emulator verification
+
+Holiday rules reject invalid calendar days, April 31, February 30/31, and non-leap Feb 29 (including 2100); 2024-02-29 is allowed. New Emulator assertions. Run #168 Rules job PASS. Live Rules NOT DEPLOYED / NOT VERIFIED.

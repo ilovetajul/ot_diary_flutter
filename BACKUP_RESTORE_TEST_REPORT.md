@@ -33,3 +33,10 @@ NOT TESTED / OPEN:
 - Partial restore failure, repeated restore, account switch and physical-device backup/restore.
 
 Status: PARTIALLY VERIFIED; not a production integrity sign-off.
+
+
+## 2.2.3.1 update
+
+Restore UI previews backup counts and selects Profile, Targets, Holidays and OT. Result summary shows queued/restored counts and pending sync. Profile is missing-only; OT/settings are additive/setIfAbsent; holiday duplicates/tombstones are handled safely. Offline OT queue is durable.
+
+OPEN: no complete local-cloud conflict table; per-record failure/rollback summary incomplete; photo bytes not in JSON; force-stop/reboot/account-switch/partial-failure tests NOT TESTED. Run #168 Analyze/tests/coverage/Rules PASS; APK build IN PROGRESS. PARTIALLY VERIFIED.

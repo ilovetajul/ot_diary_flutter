@@ -101,3 +101,17 @@ The previous reports did not provide a comparable numeric rating scale. Current 
 | Physical device/multi-device validation | High | NOT TESTED |
 
 CI evidence does not substitute for device or live Firebase verification.
+
+
+## 2.2.3.1 final correction re-audit
+
+- Holiday calendar validation and deduplication corrected.
+- Additive Target/Holiday local-cloud reconciliation; preserve false holiday tombstones.
+- Selectable restore categories; Profile fields use missing-only setIfAbsent; offline OT uses UID-owned durable setIfAbsent queue.
+- Removed non-cancelling RTDB/photo mutation timeouts.
+- Android versionName 2.2.3.1 / code 7; valid Flutter SemVer 2.2.3+7.
+- CI Run #168 on 84a593fe: Analyze/tests/coverage/Rules PASS; Debug APK build IN PROGRESS at report time. Safe Build #227: Rules PASS, Debug build IN PROGRESS, signing gate BLOCKED.
+- Restore preview is backup-count/category preview, not full local-cloud conflict table; partial failure detail incomplete. Profile photo bytes excluded.
+- pubspec.lock generated but not committed; npm lockfile absent. Live Rules/device tests/signing NOT VERIFIED.
+
+**Production readiness: NO-GO.**

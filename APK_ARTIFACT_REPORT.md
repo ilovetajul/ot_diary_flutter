@@ -47,3 +47,8 @@ Source commit: `afa9e60b27a83bf23975cc95a4280b3c8226ea7a`
 - Coverage: [Download artifact](https://github.com/ilovetajul/ot_diary_flutter/actions/runs/46402153580/artifacts/15370616313) — ID `15370616313`.
 
 Artifacts retain for 14 days (expected expiry 2026-12-14). Run #116 completed success.
+
+
+## 2.2.3.1 current build
+
+Android versionName 2.2.3.1/code 7; Flutter SemVer 2.2.3+7; app ID unchanged. Run #168 and Safe Build #227 Debug APK steps were IN PROGRESS at report time. No current-head artifact link/SHA claimed. Unsigned release-mode APK is not production/update compatible.
