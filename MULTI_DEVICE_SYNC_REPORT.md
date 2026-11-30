@@ -21,3 +21,8 @@
 The code uses tombstones and non-destructive restore, but a complete versioned server conflict policy and two-device test evidence are not established.
 
 **Multi-device reliability: NOT TESTED; release gate open.**
+
+
+## Final correction evidence
+
+Source code now uses UID-owned setIfAbsent restore queues and avoids non-cancelling mutation timeouts. Run #168 Analyze, 20 Flutter tests, coverage and 12 Firebase Rules Emulator tests PASS; Debug/unsigned release-mode APKs built. These are CI source tests only. Two-device, account-switch, reboot and reconnect scenarios remain NOT TESTED.

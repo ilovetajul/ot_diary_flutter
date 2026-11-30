@@ -52,3 +52,15 @@ Artifacts retain for 14 days (expected expiry 2026-12-14). Run #116 completed su
 ## 2.2.3.1 current build
 
 Android versionName 2.2.3.1/code 7; Flutter SemVer 2.2.3+7; app ID unchanged. Run #168 and Safe Build #227 Debug APK steps were IN PROGRESS at report time. No current-head artifact link/SHA claimed. Unsigned release-mode APK is not production/update compatible.
+
+
+## Final CI confirmation — source commit 84a593fe3abf923f50d1f07596f9682f4b9d965e
+
+Run #168 completed SUCCESS: Analyze PASS; 20 Flutter tests PASS; coverage PASS; Firebase Rules Emulator 12 PASS/0 FAIL; Android embedding PASS; Debug APK and unsigned release-mode APK build/upload PASS.
+
+- [Debug APK artifact](https://github.com/ilovetajul/ot_diary_flutter/actions/runs/46433897559/artifacts/15386113201)
+- [Unsigned release-mode test APK](https://github.com/ilovetajul/ot_diary_flutter/actions/runs/46433897559/artifacts/15385663362)
+- [Resolved pubspec.lock artifact](https://github.com/ilovetajul/ot_diary_flutter/actions/runs/46433897559/artifacts/15386721708)
+- [Coverage report](https://github.com/ilovetajul/ot_diary_flutter/actions/runs/46433897559/artifacts/15386697094)
+
+Safe Build Run #227 failed only at `Production release gate`: missing private keystore or matching certificate verification. Debug and unsigned release-mode artifacts were uploaded; no production-signed APK was created. This evidence is for source commit 84a593fe; later report-only commits have fresh CI pending.

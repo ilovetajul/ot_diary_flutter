@@ -33,3 +33,11 @@ Android identity: `com.otdiary.app`, versionName `2.2.3.1`, versionCode `7`; Flu
 - No performance benchmark.
 
 **Production readiness: NO-GO.** No merge, live Rules deployment, signing or production deployment performed.
+
+## Final CI confirmation — source commit 84a593fe3abf923f50d1f07596f9682f4b9d965e
+
+Run #168 completed SUCCESS: Analyze PASS; 20 Flutter tests PASS; coverage PASS; Firebase Rules Emulator 12 PASS/0 FAIL; Android embedding PASS; Debug APK and unsigned release-mode APK build/upload PASS.
+
+Artifacts: [Debug APK](https://github.com/ilovetajul/ot_diary_flutter/actions/runs/46433897559/artifacts/15386113201) · [Unsigned release-mode APK](https://github.com/ilovetajul/ot_diary_flutter/actions/runs/46433897559/artifacts/15385663362) · [pubspec.lock artifact](https://github.com/ilovetajul/ot_diary_flutter/actions/runs/46433897559/artifacts/15386721708) · [Coverage](https://github.com/ilovetajul/ot_diary_flutter/actions/runs/46433897559/artifacts/15386697094).
+
+Safe Build Run #227 failed only at the Production release gate: missing private keystore or matching certificate verification. Debug and unsigned release-mode artifacts were uploaded; no production-signed APK was created. Current report-only branch head has fresh CI pending.

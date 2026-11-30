@@ -65,3 +65,12 @@ Security status: **PARTIALLY VERIFIED; production NO-GO.**
 UID-bound field-level profile restore, sensitive-field filtering, durable setIfAbsent OT restore and no non-cancelling RTDB/photo mutation timeout. Run #168 Emulator Rules PASS. CI remains contents:read and checkout credentials disabled; no secrets committed.
 
 BLOCKED: production signing/live Rules. NOT TESTED: device, account-switch, reboot/offline/two-device. PARTIALLY VERIFIED; production NO-GO.
+
+
+## Final CI confirmation — source commit 84a593fe3abf923f50d1f07596f9682f4b9d965e
+
+Run #168 completed SUCCESS: Analyze PASS; 20 Flutter tests PASS; coverage PASS; Firebase Rules Emulator 12 PASS/0 FAIL; Android embedding PASS; Debug APK and unsigned release-mode APK build/upload PASS.
+
+Artifacts: [Debug APK](https://github.com/ilovetajul/ot_diary_flutter/actions/runs/46433897559/artifacts/15386113201) · [Unsigned release-mode APK](https://github.com/ilovetajul/ot_diary_flutter/actions/runs/46433897559/artifacts/15385663362) · [pubspec.lock artifact](https://github.com/ilovetajul/ot_diary_flutter/actions/runs/46433897559/artifacts/15386721708) · [Coverage](https://github.com/ilovetajul/ot_diary_flutter/actions/runs/46433897559/artifacts/15386697094).
+
+Safe Build Run #227 failed only at the explicit Production release gate: missing private keystore or matching certificate verification. Debug and unsigned release-mode artifacts were built/uploaded. No production-signed APK was created. This evidence is for source commit 84a593fe; later report-only commits have fresh CI pending.
