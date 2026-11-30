@@ -667,8 +667,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   title: const Text('Sync অবস্থা'),
                   subtitle: Text(
                     pending
-                        ? 'কিছু তথ্য Sync হওয়ার অপেক্ষায় আছে'
-                        : 'কোনো Pending Sync নেই',
+                        ? DatabaseService.syncStatusLabel
+                        : DatabaseService.syncStatusLabel,
                     style: TextStyle(
                       color: AppColors.muted,
                       fontSize: 11,
@@ -677,7 +677,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   trailing: IconButton(
                     tooltip: 'এখন Sync চেষ্টা করুন',
                     onPressed: () async {
-                      await DatabaseService.syncPendingWrites();
+                      await DatabaseService.syncPendingWrites(force: true);
                       if (!mounted) return;
                       setState(() {});
                     },
