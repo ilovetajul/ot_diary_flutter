@@ -48,6 +48,7 @@ class DatabaseService {
   static Timer? _syncRetryTimer;
   static int _syncRetryAttempt = 0;
   static String? _syncBlockedUid;
+  static String? _syncRecoveryUid;
   static String _syncStatus = 'saved_on_device';
   static String _syncError = '';
 
@@ -58,6 +59,7 @@ class DatabaseService {
       case 'permission_denied': return 'Permission Denied — Firebase Rules/Access পরীক্ষা করুন';
       case 'sync_failed': return 'Sync Failed — ডেটা ডিভাইসে আছে, পুনরায় চেষ্টা হবে';
       case 'waiting_to_sync': return 'Waiting to Sync — ইন্টারনেট/Retry অপেক্ষায়';
+      case 'recovery_required': return 'Recovery Required — Profile Photo ফাইল পুনরায় নির্বাচন করুন';
       default: return 'Saved on Device — লোকাল ডেটা সংরক্ষিত';
     }
   }
@@ -314,9 +316,14 @@ class DatabaseService {
     }
     if (force) {
       if (_syncBlockedUid == syncUid) _syncBlockedUid = null;
+      if (_syncRecoveryUid == syncUid) _syncRecoveryUid = null;
       _syncRetryAttempt = 0;
       _syncRetryTimer?.cancel();
       _syncRetryTimer = null;
+    }
+    if (_syncRecoveryUid == syncUid) {
+      _syncStatus = 'recovery_required';
+      return;
     }
     if (!_connected) {
       _syncStatus = 'waiting_to_sync';
@@ -392,7 +399,15 @@ class DatabaseService {
       }
       if (_auth.currentUser?.uid == syncUid && !failed) {
         final prefs = await SharedPreferences.getInstance();
-        await _syncPendingProfilePhoto(prefs, syncUid);
+        final photoSynced = await _syncPendingProfilePhoto(prefs, syncUid);
+        if (!photoSynced) {
+          failed = true;
+          final normalized = _syncError.toLowerCase();
+          permissionDenied = normalized.contains('permission_denied') ||
+              normalized.contains('permission-denied') ||
+              normalized.contains('permission denied');
+          if (permissionDenied) _syncBlockedUid = syncUid;
+        }
       }
     } catch (error) {
       failed = true;
@@ -404,10 +419,19 @@ class DatabaseService {
       if (permissionDenied) _syncBlockedUid = syncUid;
     } finally {
       _syncing = false;
-      if (_auth.currentUser?.uid != syncUid) return;
+      if (_auth.currentUser?.uid != syncUid) {
+        if (_auth.currentUser?.uid != null && _connected) {
+          unawaited(syncPendingWrites());
+        }
+        return;
+      }
       if (failed) {
-        _syncStatus = permissionDenied ? 'permission_denied' : 'sync_failed';
-        if (!permissionDenied) _scheduleSyncRetry(syncUid);
+        _syncStatus = _syncRecoveryUid == syncUid
+            ? 'recovery_required'
+            : (permissionDenied ? 'permission_denied' : 'sync_failed');
+        if (!permissionDenied && _syncRecoveryUid != syncUid) {
+          _scheduleSyncRetry(syncUid);
+        }
       } else {
         _syncRetryAttempt = 0;
         _syncRetryTimer?.cancel();
@@ -443,19 +467,20 @@ class DatabaseService {
     });
   }
 
-  static Future<void> _syncPendingProfilePhoto(
+  static Future<bool> _syncPendingProfilePhoto(
     SharedPreferences prefs,
     String userId,
   ) async {
     final localPath = prefs.getString(_pendingPhotoKey(userId));
-    if (localPath == null || localPath.isEmpty) return;
+    if (localPath == null || localPath.isEmpty) return true;
 
     try {
-      if (_auth.currentUser?.uid != userId) return;
+      if (_auth.currentUser?.uid != userId) return false;
       final file = File(localPath);
       if (!await file.exists()) {
-        await prefs.remove(_pendingPhotoKey(userId));
-        return;
+        _syncRecoveryUid = userId;
+        _syncError = 'Pending profile photo file is missing: select the photo again';
+        return false;
       }
 
       final extension = localPath.split('.').last.toLowerCase();
@@ -472,7 +497,7 @@ class DatabaseService {
           .ref()
           .child('users/$userId/profile/avatar.$safeExtension');
 
-      if (_auth.currentUser?.uid != userId) return;
+      if (_auth.currentUser?.uid != userId) return false;
       final uploaded = await storageRef
           .putFile(
             file,
@@ -484,8 +509,10 @@ class DatabaseService {
           .getDownloadURL()
           .timeout(const Duration(seconds: 15));
 
-      if (_auth.currentUser?.uid != userId) return;
-      // Update only the new photoUrl child; do not replace the profile node.
+      if (_auth.currentUser?.uid != userId) return false;
+      // Do not let a slower old upload replace a newer photo selection.
+      if (prefs.getString(_pendingPhotoKey(userId)) != localPath) return true;
+
       await _db
           .ref('users/$userId/profile/photoUrl')
           .set(downloadUrl)
@@ -498,7 +525,8 @@ class DatabaseService {
             jsonDecode(cachedProfile) as Map,
           );
           map['photoUrl'] = downloadUrl;
-          await prefs.setString(_profileKey(userId), jsonEncode(map));
+          final saved = await prefs.setString(_profileKey(userId), jsonEncode(map));
+          if (!saved) throw StateError('Could not update local profile photo URL');
         } catch (_) {
           // Cloud update succeeded; local profile cache can be rebuilt later.
         }
@@ -507,9 +535,10 @@ class DatabaseService {
       if (prefs.getString(_pendingPhotoKey(userId)) == localPath) {
         await prefs.remove(_pendingPhotoKey(userId));
       }
-    } catch (_) {
-      // Storage may not yet be enabled or the device may have gone offline.
-      // Keep the local file and pending path; retry on the next connection.
+      return true;
+    } catch (error) {
+      _syncError = error.toString();
+      return false;
     }
   }
 
@@ -784,10 +813,20 @@ class DatabaseService {
       await destination.delete();
       throw StateError('Account changed before photo could be queued');
     }
-    final prefs = await SharedPreferences.getInstance();
-    final pathSaved = await prefs.setString(_photoPathKey(userId), destination.path);
-    final queueSaved = await prefs.setString(_pendingPhotoKey(userId), destination.path);
-    if (!pathSaved || !queueSaved) throw StateError('Could not persist profile photo queue');
+    try {
+      await _withQueueLock<void>((queue, prefs) async {
+        if (_auth.currentUser?.uid != userId) throw StateError('Account changed');
+        final pathSaved = await prefs.setString(_photoPathKey(userId), destination.path);
+        final queueSaved = await prefs.setString(_pendingPhotoKey(userId), destination.path);
+        if (!pathSaved || !queueSaved) {
+          throw StateError('Could not persist profile photo queue');
+        }
+      }, userId: userId);
+    } catch (_) {
+      if (await destination.exists()) await destination.delete();
+      rethrow;
+    }
+    _syncRecoveryUid = null;
     _queueRevision++;
     if (_connected && _auth.currentUser?.uid == userId) {
       unawaited(syncPendingWrites());
