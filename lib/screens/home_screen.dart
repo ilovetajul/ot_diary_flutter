@@ -1070,6 +1070,9 @@ class _HomeScreenState extends State<HomeScreen> {
             width: 82,
             child: TextField(
               controller: controller,
+              // Prevent a second edit from being dropped while the current
+              // value is being persisted or the month is being reset.
+              enabled: !_saving && !_loading && !_savingDays.contains(day),
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
               ),
