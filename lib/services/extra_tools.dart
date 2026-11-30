@@ -129,6 +129,23 @@ class ExtraTools {
           }
         }
       }
+      // Merge previously local holidays without deleting existing cloud dates.
+      for (final date in local) {
+        final parts = date.split('_');
+        if (parts.length != 3) continue;
+        final year = int.tryParse(parts[0]);
+        final month = int.tryParse(parts[1]);
+        final day = int.tryParse(parts[2]);
+        if (year == null || month == null || day == null ||
+            !OtEntryValidator.isValidDate(year, month, day)) continue;
+        if (cloudDates.add(date)) {
+          await DatabaseService.queueUserSetting(
+            'users/$uid/settings/holidays/${parts[0]}_${parts[1]}/$date',
+            value: true,
+            onlyIfAbsent: true,
+          );
+        }
+      }
       await prefs.setStringList('ot_holidays_$uid', cloudDates.toList());
       return cloudDates;
     }
