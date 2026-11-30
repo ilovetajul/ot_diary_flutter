@@ -309,7 +309,7 @@ class DatabaseService {
   static void _scheduleSyncRetry(String userId) {
     if (_syncRetryTimer?.isActive ?? false) return;
     _syncRetryAttempt++;
-    final exponent = (_syncRetryAttempt - 1).clamp(0, 6);
+    final exponent = (_syncRetryAttempt - 1).clamp(0, 6) as int;
     final delaySeconds = 1 << exponent;
     _syncRetryTimer = Timer(Duration(seconds: delaySeconds), () {
       if (_auth.currentUser?.uid == userId &&
