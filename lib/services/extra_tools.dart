@@ -668,12 +668,13 @@ class ExtraTools {
             throw const FormatException('Invalid pending OT month');
           }
           if (parts.length == 1 && operation == 'remove') continue;
+          final day = parts.length == 2 ? int.tryParse(parts[1]) : null;
           if (parts.length != 2 ||
-              !int.tryParse(parts[1]).isFinite ||
+              day == null ||
               !OtEntryValidator.isValidDate(
                 int.parse(parts[0].split('_')[0]),
                 int.parse(parts[0].split('_')[1]),
-                int.parse(parts[1]),
+                day,
               ) ||
               !['set', 'remove'].contains(operation)) {
             throw const FormatException('Invalid pending OT operation');
