@@ -24,3 +24,19 @@ An intermediate commit duplicated `getProfile()`. Run #32 detected the analyzer 
 - Verify Firebase Rules in the live project.
 - Configure and verify production signing.
 - Complete PDF/CSV, holiday/target sync and full device tests.
+
+## 2.2.2 final stability changes (CI verified)
+
+Source commit: `0301f31abc05b0c92f755034e9c6bf62d5028671`
+
+- Added strict finite/non-negative registration numeric validation and duplicate-submit guard.
+- Added UID-bound, password-free profile recovery draft after Firebase account creation.
+- Validated profile-photo binary signature (JPEG/PNG/WebP) and size (<5 MiB).
+- Tightened backup completeness and preserved pending operations in export.
+- Added bounded exponential sync retry and distinct sync status; Permission Denied does not loop automatically.
+- Added UID-scoped cloud queue support for monthly targets and holidays; existing local values migrate additively.
+- Updated Main Build Workflow and version 2.2.2+5.
+
+CI: Stability Run #75 PASS; Main Build Run #134 PASS.
+
+Open: restore conflict/partial-failure reporting, live Firebase Rules verification, device testing, production signing and performance/multi-device tests.

@@ -48,3 +48,19 @@ SHA-256:
 - Test backup/restore, PDF/CSV export, widget and profile-photo flows on-device.
 - Verify Firebase Rules in Firebase Console/Rules Simulator.
 - Configure private production signing and verify the release certificate.
+
+## 2.2.2 final stability CI evidence
+
+Tested source commit: `0301f31abc05b0c92f755034e9c6bf62d5028671`
+
+- Feature Stability CI Run #75: **PASS**
+- Main Build Workflow Run #134: **PASS**
+- Flutter Analyze: PASS
+- Unit/Widget Tests: PASS
+- Android embedding check: PASS
+- Debug APK build and artifact upload: PASS
+- Release-mode APK build and artifact upload: PASS
+
+New unit coverage includes registration numeric validation, profile-photo signature/size validation, backup cloud-structure completeness, settings structure and UID-mismatched pending-operation metadata.
+
+**NOT TESTED:** Firebase Emulator rules, live Firebase deployment, real phone install/update, reboot/offline/reconnect/account-switch, notification delivery, camera/photo upload, widget refresh, PDF/CSV, full Backup/Restore and multi-device conflict.
