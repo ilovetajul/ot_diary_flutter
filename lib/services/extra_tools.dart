@@ -760,26 +760,61 @@ class ExtraTools {
     if (account != uid) throw StateError('Account changed');
     final targets = backup['targets'];
     if (targets is Map) {
-      for (final e in targets.entries) {
-        final month = '${e.key}';
-        final hours = double.tryParse('${e.value}');
+      for (final entry in targets.entries) {
+        final month = '${entry.key}';
+        final hours = double.tryParse('${entry.value}');
         final key = 'ot_target_${uid}_$month';
-        if (validMonth(month) && hours != null && hours.isFinite && hours > 0 && hours <= 744 && !prefs.containsKey(key)) {
-          await prefs.setDouble(key, hours);
+        if (!validMonth(month) ||
+            hours == null ||
+            !hours.isFinite ||
+            hours <= 0 ||
+            hours > 744 ||
+            prefs.containsKey(key)) {
+          continue;
         }
+        final parts = month.split('_');
+        final year = int.parse(parts[0]);
+        final monthNumber = int.parse(parts[1]);
+        final cloud = await DatabaseService.readCloudSettingResult(
+          _targetCloudPath(uid, year, monthNumber),
+        );
+        if (!cloud.readable) {
+          throw StateError('Cannot verify existing cloud target for $month');
+        }
+        if (!cloud.exists) await setTarget(year, monthNumber, hours);
       }
     }
+
     final holidays = backup['holidays'];
     if (holidays is List) {
-      final values = (prefs.getStringList('ot_holidays_$uid') ?? []).toSet();
+      final localKey = 'ot_holidays_$uid';
+      final values = (prefs.getStringList(localKey) ?? <String>[]).toSet();
       for (final item in holidays.whereType<String>()) {
-        if (RegExp(r'^\d{4}_\d{2}_\d{2}$').hasMatch(item)) {
-          final month = item.substring(0, 7);
-          final day = int.parse(item.substring(8));
-          if (validMonth(month) && day > 0 && day <= daysIn(month)) values.add(item);
+        if (!RegExp(r'^(19|20|21)[0-9]{2}_\\d{2}_\\d{2}$').hasMatch(item)) {
+          continue;
         }
+        final parts = item.split('_');
+        final year = int.parse(parts[0]);
+        final month = int.parse(parts[1]);
+        final day = int.parse(parts[2]);
+        if (!OtEntryValidator.isValidDate(year, month, day) || values.contains(item)) {
+          continue;
+        }
+        final path = 'users/$uid/settings/holidays/${parts[0]}_${parts[1]}/$item';
+        final cloud = await DatabaseService.readCloudSettingResult(path);
+        if (!cloud.readable) {
+          throw StateError('Cannot verify existing cloud holiday $item');
+        }
+        if (cloud.exists) continue; // true record or false deletion tombstone
+        await DatabaseService.queueUserSetting(
+          path,
+          value: true,
+          onlyIfAbsent: true,
+        );
+        values.add(item);
       }
-      await prefs.setStringList('ot_holidays_$uid', values.toList());
+      final saved = await prefs.setStringList(localKey, values.toList());
+      if (!saved) throw StateError('Could not persist restored holiday cache');
     }
     return restored;
   }
