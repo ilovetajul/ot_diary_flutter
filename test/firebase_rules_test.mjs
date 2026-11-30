@@ -81,6 +81,7 @@ try {
     await assertSucceeds(databaseSet(databaseRef(user1Db, path), false));
     await assertSucceeds(databaseSet(databaseRef(user1Db, 'users/user1/settings/holidays/2024_02/2024_02_29'), true));
     await assertFails(databaseSet(databaseRef(user1Db, 'users/user1/settings/holidays/2025_02/2025_02_29'), true));
+    await assertFails(databaseSet(databaseRef(user1Db, 'users/user1/settings/holidays/2100_02/2100_02_29'), true));
     await assertFails(databaseSet(databaseRef(user1Db, 'users/user1/settings/holidays/2026_04/2026_04_31'), true));
     await assertFails(databaseSet(databaseRef(user1Db, 'users/user1/settings/holidays/2026_11/2026_11_31'), true));
     await assertSucceeds(databaseSet(databaseRef(user1Db, 'users/user1/settings/holidayMigrationComplete'), true));
