@@ -88,7 +88,7 @@ class ExtraTools {
     if (!saved) throw StateError('Could not save local monthly target');
     try {
       await DatabaseService.queueUserSetting(
-        _targetCloudPath(year, month),
+        _targetCloudPath(uid, year, month),
         value: hours,
       );
     } catch (_) {
