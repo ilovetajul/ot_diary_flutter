@@ -148,6 +148,14 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _changeMonth(int direction) {
     if (_saving || _loading) return;
+    // Commit pending text before replacing the month controllers. If any save
+    // starts, keep the current month visible until all writes finish.
+    if (_dirtyDays.isNotEmpty) {
+      for (final day in List<int>.from(_dirtyDays)) {
+        _commitDay(day);
+      }
+      if (_saving || _dirtyDays.isNotEmpty) return;
+    }
     _clearControllers();
     setState(() {
       _currentMonth += direction;
