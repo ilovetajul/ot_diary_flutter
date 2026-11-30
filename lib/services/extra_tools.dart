@@ -104,67 +104,84 @@ class ExtraTools {
   static Future<Set<String>> holidays() async {
     final uid = account;
     final prefs = await SharedPreferences.getInstance();
-    final local = (prefs.getStringList('ot_holidays_$uid') ?? <String>[]).toSet();
-    final cloud = await DatabaseService.readCloudSetting(
+    final localKey = 'ot_holidays_$uid';
+    final migrationLocalKey = 'ot_holidays_migrated_$uid';
+    final local = (prefs.getStringList(localKey) ?? <String>[]).toSet();
+
+    final cloudRead = await DatabaseService.readCloudSettingResult(
       'users/$uid/settings/holidays',
     );
+    if (!cloudRead.readable) return local;
+
+    final migrationRead = await DatabaseService.readCloudSettingResult(
+      'users/$uid/settings/holidayMigrationComplete',
+    );
+    if (!migrationRead.readable) return local;
+
+    final cloud = cloudRead.exists ? cloudRead.value : null;
+    final cloudDates = <String>{};
+    final cloudDateState = <String, bool>{};
     if (cloud is Map) {
-      final cloudDates = <String>{};
       for (final monthEntry in cloud.entries) {
         final month = '${monthEntry.key}';
         if (!validMonth(month) || monthEntry.value is! Map) continue;
         for (final dateEntry in (monthEntry.value as Map).entries) {
           final date = '${dateEntry.key}';
           final parts = date.split('_');
-          if (dateEntry.value == true &&
-              parts.length == 3 &&
-              date == '${month}_${parts[2]}' &&
-              int.tryParse(parts[2]) != null &&
-              OtEntryValidator.isValidDate(
-                int.parse(parts[0]),
-                int.parse(parts[1]),
-                int.parse(parts[2]),
-              )) {
-            cloudDates.add(date);
+          final year = parts.length == 3 ? int.tryParse(parts[0]) : null;
+          final monthNumber = parts.length == 3 ? int.tryParse(parts[1]) : null;
+          final day = parts.length == 3 ? int.tryParse(parts[2]) : null;
+          if (year == null || monthNumber == null || day == null ||
+              date != '${month}_${parts[2]}' ||
+              !OtEntryValidator.isValidDate(year, monthNumber, day) ||
+              (dateEntry.value != true && dateEntry.value != false)) {
+            continue;
           }
+          cloudDateState[date] = dateEntry.value == true;
+          if (dateEntry.value == true) cloudDates.add(date);
         }
       }
-      // Merge previously local holidays without deleting existing cloud dates.
+    }
+
+    final migrationComplete =
+        migrationRead.exists && migrationRead.value == true;
+    if (!migrationComplete) {
+      // One-time legacy migration. Cloud false values are deletion tombstones
+      // and must never be resurrected from a stale local list.
       for (final date in local) {
         final parts = date.split('_');
-        if (parts.length != 3) continue;
-        final year = int.tryParse(parts[0]);
-        final month = int.tryParse(parts[1]);
-        final day = int.tryParse(parts[2]);
+        final year = parts.length == 3 ? int.tryParse(parts[0]) : null;
+        final month = parts.length == 3 ? int.tryParse(parts[1]) : null;
+        final day = parts.length == 3 ? int.tryParse(parts[2]) : null;
         if (year == null || month == null || day == null ||
-            !OtEntryValidator.isValidDate(year, month, day)) continue;
-        if (cloudDates.add(date)) {
-          await DatabaseService.queueUserSetting(
-            'users/$uid/settings/holidays/${parts[0]}_${parts[1]}/$date',
-            value: true,
-            onlyIfAbsent: true,
-          );
+            !OtEntryValidator.isValidDate(year, month, day) ||
+            cloudDateState.containsKey(date)) {
+          continue;
         }
+        final monthPath = '${parts[0]}_${parts[1]}';
+        await DatabaseService.queueUserSetting(
+          'users/$uid/settings/holidays/$monthPath/$date',
+          value: true,
+          onlyIfAbsent: true,
+        );
+        cloudDates.add(date);
       }
-      await prefs.setStringList('ot_holidays_$uid', cloudDates.toList());
-      return cloudDates;
-    }
-    // First-run migration is idempotent; never overwrite a queued local edit.
-    for (final date in local) {
-      final parts = date.split('_');
-      if (parts.length != 3) continue;
-      final year = int.tryParse(parts[0]);
-      final month = int.tryParse(parts[1]);
-      final day = int.tryParse(parts[2]);
-      if (year == null || month == null || day == null ||
-          !OtEntryValidator.isValidDate(year, month, day)) continue;
       await DatabaseService.queueUserSetting(
-        'users/$uid/settings/holidays/${parts[0]}_${parts[1]}/$date',
+        'users/$uid/settings/holidayMigrationComplete',
         value: true,
         onlyIfAbsent: true,
       );
+      final migrationSaved = await prefs.setBool(migrationLocalKey, true);
+      if (!migrationSaved) {
+        throw StateError('Could not save holiday migration state');
+      }
+    } else {
+      await prefs.setBool(migrationLocalKey, true);
     }
-    return local;
+
+    final localSaved = await prefs.setStringList(localKey, cloudDates.toList());
+    if (!localSaved) throw StateError('Could not save holiday cache');
+    return cloudDates;
   }
 
   static Future<void> toggleHoliday(int year, int month, int day) async {
@@ -182,10 +199,11 @@ class ExtraTools {
     final saved = await prefs.setStringList(key, values.toList());
     if (!saved) throw StateError('Could not save local holiday');
     try {
+      // Persist false as a tombstone instead of deleting the cloud node.
+      // This prevents stale devices from recreating a removed holiday.
       await DatabaseService.queueUserSetting(
         _holidayCloudPath(uid, year, month, day),
-        value: true,
-        remove: remove,
+        value: !remove,
       );
     } catch (_) {
       await prefs.setStringList(key, oldValues.toList());
