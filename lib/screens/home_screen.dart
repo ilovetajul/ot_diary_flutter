@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
@@ -39,6 +40,8 @@ class _HomeScreenState extends State<HomeScreen> {
   String? _photoPath;
   bool _saving = false;
   bool _loading = false;
+  final Set<int> _savingDays = <int>{};
+  int _loadRequestId = 0;
   double _monthlyTarget = 120;
 
   @override
@@ -83,22 +86,38 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _loadData() async {
-    if (!mounted) return;
-    setState(() => _loading = true);
-
+    if (!mounted || _saving) return;
+    final requestId = ++_loadRequestId;
     final year = _currentYear;
     final month = _currentMonth + 1;
-    final data = await DatabaseService.getMonthData(year, month);
-    final target = await ExtraTools.target(year, month);
-    if (!mounted || year != _currentYear || month != _currentMonth + 1) return;
-    _monthlyTarget = target;
-    _clearControllers();
-    setState(() {
-      _otData = data;
-      _loading = false;
-    });
-    _initControllers();
-    await ExtraTools.publishWidget(year, month, data);
+    setState(() => _loading = true);
+
+    try {
+      final data = await DatabaseService.getMonthData(year, month);
+      final target = await ExtraTools.target(year, month);
+      if (!mounted ||
+          requestId != _loadRequestId ||
+          year != _currentYear ||
+          month != _currentMonth + 1) {
+        return;
+      }
+      _monthlyTarget = target;
+      _clearControllers();
+      setState(() {
+        _otData = data;
+        _loading = false;
+      });
+      _initControllers();
+      await ExtraTools.publishWidget(year, month, Map<int, double>.from(data));
+    } catch (error) {
+      if (mounted && requestId == _loadRequestId) {
+        _showToast('তথ্য লোড করা যায়নি: $error', error: true);
+      }
+    } finally {
+      if (mounted && requestId == _loadRequestId && _loading) {
+        setState(() => _loading = false);
+      }
+    }
   }
 
   void _initControllers() {
@@ -142,7 +161,12 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _saveDay(int day, double hours) async {
-    if (!mounted) return;
+    if (!mounted || _savingDays.contains(day)) return;
+    final year = _currentYear;
+    final month = _currentMonth + 1;
+    final previousHours = _otData[day];
+    final controller = _controllers[day];
+    _savingDays.add(day);
 
     setState(() {
       _saving = true;
@@ -154,24 +178,35 @@ class _HomeScreenState extends State<HomeScreen> {
     });
 
     try {
-      // DatabaseService writes to the device first and queues cloud sync.
-      await DatabaseService.saveOTDay(
-        _currentYear,
-        _currentMonth + 1,
-        day,
-        hours,
-      );
+      // DatabaseService must durably save both the local value and sync queue
+      // before the UI reports a successful save.
+      await DatabaseService.saveOTDay(year, month, day, hours);
       if (!mounted) return;
-      setState(() => _saving = false);
-      await ExtraTools.publishWidget(_currentYear, _currentMonth + 1, _otData);
+      final snapshot = Map<int, double>.from(_otData);
+      await ExtraTools.publishWidget(year, month, snapshot);
       if (!mounted) return;
       _showToast(
         'ডিভাইসে সেভ হয়েছে — ${DatabaseService.syncStatusLabel}',
       );
     } catch (error) {
-      if (!mounted) return;
-      setState(() => _saving = false);
-      _showToast('লোকাল সেভে সমস্যা হয়েছে: $error', error: true);
+      if (mounted && year == _currentYear && month == _currentMonth + 1) {
+        setState(() {
+          if (previousHours == null || previousHours <= 0) {
+            _otData.remove(day);
+          } else {
+            _otData[day] = previousHours;
+          }
+          if (controller != null && !controller.isDisposed) {
+            controller.text = previousHours != null && previousHours > 0
+                ? OtAnalytics.formatHours(previousHours)
+                : '';
+          }
+        });
+        _showToast('লোকাল সেভ ব্যর্থ — আগের মান ফিরিয়ে আনা হয়েছে: $error', error: true);
+      }
+    } finally {
+      _savingDays.remove(day);
+      if (mounted) setState(() => _saving = _savingDays.isNotEmpty);
     }
   }
 
@@ -185,7 +220,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _showToast('০ থেকে ২৪ ঘণ্টার মধ্যে সঠিক সংখ্যা লিখুন।', error: true);
       return;
     }
-    _saveDay(day, value);
+    unawaited(_saveDay(day, value));
     FocusScope.of(context).unfocus();
   }
 
