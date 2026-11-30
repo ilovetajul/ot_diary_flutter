@@ -41,28 +41,139 @@ class ExtraTools {
     }
     return result;
   }
+  static String _targetCloudPath(int year, int month) =>
+      'users/${account}/settings/monthlyTargets/${monthKey(year, month)}';
+
+  static String _holidayCloudPath(int year, int month, int day) =>
+      'users/${account}/settings/holidays/${monthKey(year, month)}/${dateKey(year, month, day)}';
+
   static Future<double> target(int year, int month) async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getDouble('ot_target_${account}_${monthKey(year, month)}') ?? 120;
-  }
-  static Future<void> setTarget(int year, int month, double hours) async {
-    if (!hours.isFinite || hours <= 0 || hours > 744) throw ArgumentError('Invalid target');
+    if (year < 1900 || year > 2100 || month < 1 || month > 12) {
+      throw ArgumentError('Invalid target month');
+    }
     final uid = account;
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setDouble('ot_target_${uid}_${monthKey(year, month)}', hours);
+    final key = 'ot_target_${uid}_${monthKey(year, month)}';
+    final cloud = await DatabaseService.readCloudSetting(_targetCloudPath(year, month));
+    final cloudValue = double.tryParse('$cloud');
+    if (cloudValue != null && cloudValue.isFinite && cloudValue > 0 && cloudValue <= 744) {
+      await prefs.setDouble(key, cloudValue);
+      return cloudValue;
+    }
+    if (prefs.containsKey(key)) {
+      final local = prefs.getDouble(key);
+      if (local != null && local.isFinite && local > 0 && local <= 744) {
+        await DatabaseService.queueUserSetting(
+          _targetCloudPath(year, month),
+          value: local,
+          onlyIfAbsent: true,
+        );
+        return local;
+      }
+    }
+    return 120;
   }
+
+  static Future<void> setTarget(int year, int month, double hours) async {
+    if (year < 1900 || year > 2100 || month < 1 || month > 12 ||
+        !hours.isFinite || hours <= 0 || hours > 744) {
+      throw ArgumentError('Invalid target');
+    }
+    final uid = account;
+    final prefs = await SharedPreferences.getInstance();
+    final key = 'ot_target_${uid}_${monthKey(year, month)}';
+    final hadValue = prefs.containsKey(key);
+    final oldValue = prefs.getDouble(key);
+    final saved = await prefs.setDouble(key, hours);
+    if (!saved) throw StateError('Could not save local monthly target');
+    try {
+      await DatabaseService.queueUserSetting(
+        _targetCloudPath(year, month),
+        value: hours,
+      );
+    } catch (_) {
+      if (hadValue && oldValue != null) {
+        await prefs.setDouble(key, oldValue);
+      } else {
+        await prefs.remove(key);
+      }
+      rethrow;
+    }
+  }
+
   static Future<Set<String>> holidays() async {
     final uid = account;
     final prefs = await SharedPreferences.getInstance();
-    return (prefs.getStringList('ot_holidays_$uid') ?? []).toSet();
+    final local = (prefs.getStringList('ot_holidays_$uid') ?? <String>[]).toSet();
+    final cloud = await DatabaseService.readCloudSetting(
+      'users/$uid/settings/holidays',
+    );
+    if (cloud is Map) {
+      final cloudDates = <String>{};
+      for (final monthEntry in cloud.entries) {
+        final month = '${monthEntry.key}';
+        if (!validMonth(month) || monthEntry.value is! Map) continue;
+        for (final dateEntry in (monthEntry.value as Map).entries) {
+          final date = '${dateEntry.key}';
+          final parts = date.split('_');
+          if (dateEntry.value == true &&
+              parts.length == 3 &&
+              date == '${month}_${parts[2]}' &&
+              int.tryParse(parts[2]) != null &&
+              OtEntryValidator.isValidDate(
+                int.parse(parts[0]),
+                int.parse(parts[1]),
+                int.parse(parts[2]),
+              )) {
+            cloudDates.add(date);
+          }
+        }
+      }
+      await prefs.setStringList('ot_holidays_$uid', cloudDates.toList());
+      return cloudDates;
+    }
+    // First-run migration is idempotent; never overwrite a queued local edit.
+    for (final date in local) {
+      final parts = date.split('_');
+      if (parts.length != 3) continue;
+      final year = int.tryParse(parts[0]);
+      final month = int.tryParse(parts[1]);
+      final day = int.tryParse(parts[2]);
+      if (year == null || month == null || day == null ||
+          !OtEntryValidator.isValidDate(year, month, day)) continue;
+      await DatabaseService.queueUserSetting(
+        'users/$uid/settings/holidays/${parts[0]}_${parts[1]}/$date',
+        value: true,
+        onlyIfAbsent: true,
+      );
+    }
+    return local;
   }
+
   static Future<void> toggleHoliday(int year, int month, int day) async {
+    if (!OtEntryValidator.isValidDate(year, month, day)) {
+      throw ArgumentError('Invalid holiday date');
+    }
     final uid = account;
     final prefs = await SharedPreferences.getInstance();
-    final values = (prefs.getStringList('ot_holidays_$uid') ?? []).toSet();
-    final key = dateKey(year, month, day);
-    if (!values.add(key)) values.remove(key);
-    await prefs.setStringList('ot_holidays_$uid', values.toList());
+    final key = 'ot_holidays_$uid';
+    final oldValues = (prefs.getStringList(key) ?? <String>[]).toSet();
+    final values = Set<String>.from(oldValues);
+    final date = dateKey(year, month, day);
+    final remove = !values.add(date);
+    if (remove) values.remove(date);
+    final saved = await prefs.setStringList(key, values.toList());
+    if (!saved) throw StateError('Could not save local holiday');
+    try {
+      await DatabaseService.queueUserSetting(
+        _holidayCloudPath(year, month, day),
+        value: true,
+        remove: remove,
+      );
+    } catch (_) {
+      await prefs.setStringList(key, oldValues.toList());
+      rethrow;
+    }
   }
   static Future<bool> publishWidget(int year, int month, Map<int, double> data) async {
     final now = DateTime.now();
