@@ -46,3 +46,15 @@
 **NOT DEPLOYED / NOT VERIFIED:** Firebase Realtime Database and Storage Rules were not deployed to the live project and Emulator Rules tests were not executed. No live Firebase test data was written.
 
 **BLOCKED:** Production keystore/certificate matching is not available. APKs are debug-signed test artifacts, not production releases.
+
+## 2.2.3 security verification update
+
+- Source commit: `afa9e60b27a83bf23975cc95a4280b3c8226ea7a`.
+- Firebase Rules Emulator Run #116: **12 PASS, 0 FAIL** across unauthenticated/own/foreign UID, OT/leap-date, target/holiday and Storage ownership/MIME/size cases.
+- Storage Rules syntax was corrected after the initial emulator failure.
+- Workflows use `permissions: contents: read` and checkout with `persist-credentials: false`.
+- Production signing/certificate is not verified; release gate BLOCKED.
+- Live Firebase Rules remain **NOT DEPLOYED / NOT VERIFIED**. Emulator results do not prove live rules.
+- No production Firebase data was written.
+
+Security status: **PARTIALLY VERIFIED; production NO-GO.**

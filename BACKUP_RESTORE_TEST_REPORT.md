@@ -18,3 +18,18 @@
 - Backup/Restore on a real phone and old data migration: NOT TESTED.
 
 Status: **PARTIALLY VERIFIED**; not a production integrity sign-off.
+
+## 2.2.3 update
+
+Run #116 passed 18 Flutter tests and generated coverage; unit tests validate backup shape, OT/date constraints, target/holiday structure and foreign UID pending-operation rejection.
+
+Source review confirms cloud snapshot validation, local cache merge, pending-operation inclusion/application, sensitive profile-field filtering, and non-destructive missing-OT restore with target/holiday merge. This is not an atomic cross-cloud/local snapshot.
+
+NOT TESTED / OPEN:
+- Concurrent snapshot during sync/edit.
+- Recovery snapshot, restore preview and detailed result counts.
+- Full Profile/Salary/Allowance/OT Rate restore choices.
+- Profile-photo bytes are not embedded in backup JSON.
+- Partial restore failure, repeated restore, account switch and physical-device backup/restore.
+
+Status: PARTIALLY VERIFIED; not a production integrity sign-off.

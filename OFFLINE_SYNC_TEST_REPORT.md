@@ -14,3 +14,14 @@
 Offline save/edit/delete across force-stop/reboot, reconnect, account switch, two-device conflict, actual Firebase permission denied/timeout and pending profile photo retry were not tested against Firebase Emulator or a physical device.
 
 Status: **Code and CI verified; integration/device reliability NOT TESTED**.
+
+## 2.2.3 update
+
+Source commit `afa9e60b27a83bf23975cc95a4280b3c8226ea7a` passed Run #116 (18 Flutter tests, Analyze, Debug and unsigned release-mode builds; Firebase Rules Emulator 12/12).
+
+Additional source changes:
+- Retry timer ownership follows UID.
+- RTDB mutations are awaited in worker order without non-cancelling write timeouts.
+- OT rollback restores the last persisted value; input locks during save and dirty entries commit before month switch.
+
+These are source/CI verified, not real offline integration evidence. Force-stop/reboot, reconnect, account switch, photo upload race and two-device conflict remain NOT TESTED.

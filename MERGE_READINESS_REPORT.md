@@ -55,3 +55,17 @@ Blocking gates: Live Firebase Rules deployment/verification, Emulator Rules test
 | Production Readiness | 3 | NO-GO |
 
 Previous reports did not use this numeric scale, so a numeric before/after comparison cannot be substantiated.
+
+## 2.2.3 production-readiness status
+
+- Working branch: `fix/ot-diary-v2.2.3-production-readiness`
+- Base: `fix/ot-diary-v2.2.2-final-stability`
+- Source CI commit: `afa9e60b27a83bf23975cc95a4280b3c8226ea7a`
+- Production Readiness CI Run #116: PASS (Analyze, 18 Flutter tests, coverage, Debug and unsigned release-mode APK).
+- Firebase Rules Emulator: 12 PASS / 0 FAIL.
+- Main Build Run #175: separately checking production signing gate.
+- Live Rules: NOT DEPLOYED / NOT VERIFIED.
+- Physical device, multi-device, reboot/offline/reconnect and full restore integration: NOT TESTED.
+- `pubspec.lock` generated as CI artifact but not tracked in repository.
+
+**Production decision: NO-GO.** Do not merge/deploy until release gates are verified and user approval is given.

@@ -8,3 +8,12 @@
 **BLOCKED:** No production keystore or matching old production certificate was available to compare. No `apksigner verify` certificate match was established. Do not claim update compatibility or production readiness.
 
 Do not uninstall the currently installed app. Back up local OT/Profile data before attempting any update; signature mismatch can prevent an in-place install.
+
+## 2.2.3 signing update
+
+- App ID: `com.otdiary.app`
+- Version: `2.2.3+6`; Android versionCode 6.
+- Gradle release config uses private environment signing only and has no debug-signing fallback.
+- Run #116 produced an **unsigned release-mode test APK** (artifact ID `15371721346`); it is not production signed and is not update-compatible with an existing signed app.
+- Production keystore and expected certificate SHA-256 were not supplied/verified in this execution. Production signing remains **BLOCKED**.
+- Do not uninstall the current app. Do not attempt update installation until matching certificate is confirmed and the signed APK passes `apksigner verify --verbose --print-certs`.

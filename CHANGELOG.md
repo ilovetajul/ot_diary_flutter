@@ -22,3 +22,14 @@
 - Verified on CI Runs #75 and #134 (both PASS).
 
 **Release note:** Production signing, Live Firebase Rules and real-device validation remain blocked/not tested. Release-mode APK is debug-signed.
+
+## 2.2.3+6 — Production-readiness hardening (CI validated; release gates remain open)
+
+- Fixed OT optimistic rollback to restore the last persisted value on save failure.
+- Locked OT inputs during active save/reset and committed dirty entries before month switch.
+- Isolated offline retry timer by UID.
+- Prevented late RTDB writes from racing newer operations by awaiting writes in worker order.
+- Corrected Storage Rules pattern syntax and added leap-day validation.
+- Firebase Rules Emulator: 12 PASS, 0 FAIL.
+- Run #116 passed Analyze, 18 Flutter tests, coverage generation, Debug APK and unsigned release-mode APK.
+- Production signing, live Firebase Rules and physical-device validation remain blocked/not tested.

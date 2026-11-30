@@ -64,3 +64,18 @@ Tested source commit: `0301f31abc05b0c92f755034e9c6bf62d5028671`
 New unit coverage includes registration numeric validation, profile-photo signature/size validation, backup cloud-structure completeness, settings structure and UID-mismatched pending-operation metadata.
 
 **NOT TESTED:** Firebase Emulator rules, live Firebase deployment, real phone install/update, reboot/offline/reconnect/account-switch, notification delivery, camera/photo upload, widget refresh, PDF/CSV, full Backup/Restore and multi-device conflict.
+
+## 2.2.3 CI verification
+
+Validated source commit: `afa9e60b27a83bf23975cc95a4280b3c8226ea7a`
+
+Production Readiness CI [Run #116](https://github.com/ilovetajul/ot_diary_flutter/actions/runs/46402153580) — PASS:
+- Flutter Analyze: PASS
+- Flutter unit/widget tests: **18 PASS**
+- `flutter test --coverage`: PASS; coverage file uploaded, no coverage percentage claimed
+- Android embedding check: PASS
+- Debug APK build/upload: PASS
+- Release-mode unsigned test APK build/upload: PASS
+- Firebase Rules Emulator: **12 PASS, 0 FAIL**
+
+No physical Android device or Live Firebase Rules were tested.

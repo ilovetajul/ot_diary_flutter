@@ -78,3 +78,26 @@ Run #37 passed Analyze, unit/widget tests, Android embedding verification, Debug
 - No performance benchmark or two-device conflict test was run.
 
 The previous reports did not provide a comparable numeric rating scale. Current provisional ratings are recorded in the Merge Readiness report; no unsupported rating increase is claimed.
+
+## 2.2.3 production-readiness re-audit
+
+- Branch: `fix/ot-diary-v2.2.3-production-readiness`
+- Base: `fix/ot-diary-v2.2.2-final-stability`
+- CI-validated source: `afa9e60b27a83bf23975cc95a4280b3c8226ea7a`
+- Run #116: PASS — Analyze, 18 Flutter tests, coverage, Debug and unsigned release-mode APK.
+- Firebase Rules Emulator: 12 PASS, 0 FAIL.
+
+| Finding | Severity | Current status |
+|---|---|---|
+| OT optimistic rollback used an already-mutated value | Critical | Fixed in source; CI PASS; injected DB-failure widget test absent |
+| Rapid edit dropped during active save | High | Input lock and dirty-entry month guard; CI PASS |
+| Retry timer owned by previous UID | High | UID-owned retry timer; device account-switch test NOT TESTED |
+| Timed-out RTDB mutation could complete out of order | Critical | Removed non-cancelling write timeout; race test NOT TESTED |
+| Storage Rules regex syntax invalid | Critical | Fixed; Emulator PASS |
+| Leap day validation absent in Rules | High | Added; 2024/2025/2100 emulator cases PASS |
+| Full backup/restore consistency/profile restore | High | PARTIALLY FIXED; integration/UI gaps remain |
+| Production signing/update certificate match | Critical release gate | BLOCKED |
+| Live Firebase Rules | Critical release gate | NOT DEPLOYED / NOT VERIFIED |
+| Physical device/multi-device validation | High | NOT TESTED |
+
+CI evidence does not substitute for device or live Firebase verification.

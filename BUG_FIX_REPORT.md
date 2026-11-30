@@ -40,3 +40,19 @@ Source commit: `0301f31abc05b0c92f755034e9c6bf62d5028671`
 CI: Stability Run #75 PASS; Main Build Run #134 PASS.
 
 Open: restore conflict/partial-failure reporting, live Firebase Rules verification, device testing, production signing and performance/multi-device tests.
+
+## 2.2.3 changes — source and CI evidence
+
+Source commit: `afa9e60b27a83bf23975cc95a4280b3c8226ea7a`
+
+- Captured persisted OT value before optimistic edits; failed save/invalid input restores it.
+- Locked OT inputs during save/reset and committed dirty entries before month change.
+- Isolated sync retry timer by UID.
+- Removed non-cancelling timeouts around RTDB mutations to prevent late stale writes.
+- Corrected Storage Rules pattern syntax and added leap-day validation.
+- Added Firebase Rules Emulator regression cases.
+- Version 2.2.3+6 and release signing without debug fallback.
+
+Run #116 PASS: Analyze, 18 Flutter tests, coverage generation, Debug and unsigned release-mode APK. Emulator: 12 PASS/0 FAIL.
+
+Open: production signing, live Rules deployment, committed `pubspec.lock`, restore preview/full profile restore, true cloud/local snapshot consistency, and integration/device tests.
