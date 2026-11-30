@@ -36,6 +36,8 @@ class _HomeScreenState extends State<HomeScreen> {
   Map<int, double> _otData = <int, double>{};
   final Map<int, TextEditingController> _controllers = <int, TextEditingController>{};
   final Set<int> _dirtyDays = <int>{};
+  // Capture the last persisted value before the first optimistic keystroke.
+  final Map<int, double?> _previousValues = <int, double?>{};
 
   String? _photoPath;
   bool _saving = false;
@@ -74,6 +76,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     _controllers.clear();
     _dirtyDays.clear();
+    _previousValues.clear();
   }
 
   Future<void> _openExtraTools() async {
@@ -160,11 +163,10 @@ class _HomeScreenState extends State<HomeScreen> {
     _loadData();
   }
 
-  Future<void> _saveDay(int day, double hours) async {
+  Future<void> _saveDay(int day, double hours, double? previousHours) async {
     if (!mounted || _savingDays.contains(day)) return;
     final year = _currentYear;
     final month = _currentMonth + 1;
-    final previousHours = _otData[day];
     final controller = _controllers[day];
     _savingDays.add(day);
 
@@ -213,14 +215,26 @@ class _HomeScreenState extends State<HomeScreen> {
   void _commitDay(int day) {
     if (!_dirtyDays.remove(day)) return;
     final controller = _controllers[day];
+    final previousHours = _previousValues.remove(day);
     final raw = controller?.text.trim() ?? '';
     final value = raw.isEmpty ? 0.0 : double.tryParse(raw);
     if (value == null || !ExtraTools.validHours(value)) {
-      if (controller != null) controller.text = (_otData[day] ?? 0) > 0 ? OtAnalytics.formatHours(_otData[day]!) : '';
+      setState(() {
+        if (previousHours == null || previousHours <= 0) {
+          _otData.remove(day);
+        } else {
+          _otData[day] = previousHours;
+        }
+        if (controller != null) {
+          controller.text = previousHours != null && previousHours > 0
+              ? OtAnalytics.formatHours(previousHours)
+              : '';
+        }
+      });
       _showToast('০ থেকে ২৪ ঘণ্টার মধ্যে সঠিক সংখ্যা লিখুন।', error: true);
       return;
     }
-    unawaited(_saveDay(day, value));
+    unawaited(_saveDay(day, value, previousHours));
     FocusScope.of(context).unfocus();
   }
 
@@ -1107,6 +1121,9 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
               onChanged: (value) {
+                if (!_dirtyDays.contains(day)) {
+                  _previousValues[day] = _otData[day];
+                }
                 _dirtyDays.add(day);
                 final parsed = double.tryParse(value.trim()) ?? 0;
                 setState(() {
