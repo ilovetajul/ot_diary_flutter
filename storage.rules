@@ -4,16 +4,19 @@ service firebase.storage {
   match /b/{bucket}/o {
     match /users/{userId}/profile/{fileName} {
       allow read: if request.auth != null
-                  && request.auth.uid == userId;
+                  && request.auth.uid == userId
+                  && fileName.matches(/^avatar\\.(jpg|png|webp)$/);
 
       allow create, update: if request.auth != null
                             && request.auth.uid == userId
+                            && fileName.matches(/^avatar\\.(jpg|png|webp)$/)
                             && request.resource != null
                             && request.resource.size < 5 * 1024 * 1024
                             && request.resource.contentType.matches('image/(jpeg|png|webp)');
 
       allow delete: if request.auth != null
-                    && request.auth.uid == userId;
+                    && request.auth.uid == userId
+                    && fileName.matches(/^avatar\\.(jpg|png|webp)$/);
     }
   }
 }
