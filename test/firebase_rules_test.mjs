@@ -62,9 +62,12 @@ try {
     await assertFails(databaseSet(databaseRef(user1Db, 'users/user1/ot/2026_11/3'), -1));
   });
 
-  await check('impossible OT date and month rejected', async () => {
+  await check('impossible OT date, month and non-leap February 29 rejected', async () => {
     await assertFails(databaseSet(databaseRef(user1Db, 'users/user1/ot/2026_02/30'), 3));
     await assertFails(databaseSet(databaseRef(user1Db, 'users/user1/ot/2026_13/1'), 3));
+    await assertSucceeds(databaseSet(databaseRef(user1Db, 'users/user1/ot/2024_02/29'), 3));
+    await assertFails(databaseSet(databaseRef(user1Db, 'users/user1/ot/2025_02/29'), 3));
+    await assertFails(databaseSet(databaseRef(user1Db, 'users/user1/ot/2100_02/29'), 3));
   });
 
   await check('monthly target range validated', async () => {
