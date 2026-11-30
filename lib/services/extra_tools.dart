@@ -547,20 +547,91 @@ class ExtraTools {
       'pendingPhotoUpload': hasPendingPhoto,
     };
   }
-  static Map<String, Map<String, double>> validatedBackup(Map<String, dynamic> backup, String uid) {
-    if (backup['format'] != 'ot-diary-backup-v1' || backup['uid'] != uid || backup['ot'] is! Map) {
+  static Map<String, Map<String, double>> validatedBackup(
+    Map<String, dynamic> backup,
+    String uid,
+  ) {
+    if (backup['format'] != 'ot-diary-backup-v1' ||
+        backup['uid'] != uid ||
+        backup['ot'] is! Map) {
       throw const FormatException('Invalid backup or different account');
     }
+
+    final profile = backup['profile'];
+    if (profile != null) {
+      if (profile is! Map) throw const FormatException('Invalid profile backup');
+      final sensitive = RegExp(r'(password|token|secret|credential|auth)', caseSensitive: false);
+      for (final key in profile.keys) {
+        if (sensitive.hasMatch('$key')) {
+          throw const FormatException('Backup profile contains a sensitive credential field');
+        }
+      }
+      for (final field in ['basic', 'allowance', 'rate']) {
+        if (profile.containsKey(field)) {
+          final value = double.tryParse('${profile[field]}');
+          if (value == null || !value.isFinite || value < 0) {
+            throw FormatException('Invalid profile numeric field: $field');
+          }
+        }
+      }
+    }
+
     final result = <String, Map<String, double>>{};
     final months = backup['ot'] as Map;
     if (months.length > 2412) throw const FormatException('Too many months');
     for (final entry in months.entries) {
-      if (entry.key is! String || !validMonth(entry.key as String) || entry.value is! Map) throw const FormatException('Invalid month');
+      if (entry.key is! String ||
+          !validMonth(entry.key as String) ||
+          entry.value is! Map) {
+        throw const FormatException('Invalid month');
+      }
       final days = entry.value as Map;
       final valid = decodeDays(days, entry.key as String);
-      if (valid.length != days.length) throw const FormatException('Invalid day or hours');
+      if (valid.length != days.length) {
+        throw const FormatException('Invalid day or hours');
+      }
       result[entry.key as String] = valid;
     }
+
+    final targets = backup['targets'];
+    if (targets != null) {
+      if (targets is! Map || targets.length > 2412) {
+        throw const FormatException('Invalid monthly targets');
+      }
+      for (final entry in targets.entries) {
+        final month = '${entry.key}';
+        final hours = double.tryParse('${entry.value}');
+        if (!validMonth(month) ||
+            hours == null ||
+            !hours.isFinite ||
+            hours <= 0 ||
+            hours > 744) {
+          throw const FormatException('Invalid monthly target');
+        }
+      }
+    }
+
+    final holidays = backup['holidays'];
+    if (holidays != null) {
+      if (holidays is! List || holidays.length > 20000) {
+        throw const FormatException('Invalid holiday list');
+      }
+      for (final rawDate in holidays) {
+        if (rawDate is! String ||
+            !RegExp(r'^(19|20|21)[0-9]{2}_(0[1-9]|1[0-2])_(0[1-9]|[12][0-9]|3[01])$').hasMatch(rawDate)) {
+          throw const FormatException('Invalid holiday date');
+        }
+        final parts = rawDate.split('_');
+        if (!OtEntryValidator.isValidDate(
+          int.parse(parts[0]),
+          int.parse(parts[1]),
+          int.parse(parts[2]),
+        )) {
+          throw const FormatException('Invalid holiday calendar date');
+        }
+      }
+    }
+
     final pending = backup['pendingOperations'];
     if (pending != null) {
       if (pending is! List || pending.length > 10000) {
@@ -572,10 +643,95 @@ class ExtraTools {
         }
         final path = rawOperation['path']?.toString() ?? '';
         final operation = rawOperation['operation'];
+        final value = rawOperation['value'];
         if (!path.startsWith('users/$uid/') ||
             !['set', 'setIfAbsent', 'update', 'remove'].contains(operation)) {
           throw const FormatException('Pending operation UID/path mismatch');
         }
+
+        if (path == 'users/$uid/profile') {
+          if (operation != 'update' || value is! Map) {
+            throw const FormatException('Invalid pending profile operation');
+          }
+          for (final key in value.keys) {
+            if (RegExp(r'(password|token|secret|credential|auth)', caseSensitive: false).hasMatch('$key')) {
+              throw const FormatException('Pending profile contains a sensitive field');
+            }
+          }
+          continue;
+        }
+
+        final otPrefix = 'users/$uid/ot/';
+        if (path.startsWith(otPrefix)) {
+          final parts = path.substring(otPrefix.length).split('/');
+          if (parts.isEmpty || !validMonth(parts[0])) {
+            throw const FormatException('Invalid pending OT month');
+          }
+          if (parts.length == 1 && operation == 'remove') continue;
+          if (parts.length != 2 ||
+              !int.tryParse(parts[1]).isFinite ||
+              !OtEntryValidator.isValidDate(
+                int.parse(parts[0].split('_')[0]),
+                int.parse(parts[0].split('_')[1]),
+                int.parse(parts[1]),
+              ) ||
+              !['set', 'remove'].contains(operation)) {
+            throw const FormatException('Invalid pending OT operation');
+          }
+          if (operation == 'set') {
+            final hours = double.tryParse('$value');
+            if (hours == null || !OtEntryValidator.isValidHours(hours) || hours <= 0) {
+              throw const FormatException('Invalid pending OT hours');
+            }
+          }
+          continue;
+        }
+
+        final targetPrefix = 'users/$uid/settings/monthlyTargets/';
+        if (path.startsWith(targetPrefix)) {
+          final month = path.substring(targetPrefix.length);
+          if (!validMonth(month) ||
+              !['set', 'setIfAbsent', 'remove'].contains(operation)) {
+            throw const FormatException('Invalid pending target operation');
+          }
+          if (operation != 'remove') {
+            final hours = double.tryParse('$value');
+            if (hours == null || !hours.isFinite || hours <= 0 || hours > 744) {
+              throw const FormatException('Invalid pending target value');
+            }
+          }
+          continue;
+        }
+
+        final holidayPrefix = 'users/$uid/settings/holidays/';
+        if (path.startsWith(holidayPrefix)) {
+          final parts = path.substring(holidayPrefix.length).split('/');
+          if (parts.length != 2 ||
+              !validMonth(parts[0]) ||
+              !['set', 'setIfAbsent', 'remove'].contains(operation)) {
+            throw const FormatException('Invalid pending holiday operation');
+          }
+          final dateParts = parts[1].split('_');
+          if (dateParts.length != 3 ||
+              !OtEntryValidator.isValidDate(
+                int.tryParse(dateParts[0]) ?? 0,
+                int.tryParse(dateParts[1]) ?? 0,
+                int.tryParse(dateParts[2]) ?? 0,
+              )) {
+            throw const FormatException('Invalid pending holiday date');
+          }
+          if (operation != 'remove' && value is! bool) {
+            throw const FormatException('Invalid pending holiday value');
+          }
+          continue;
+        }
+
+        if (path == 'users/$uid/settings/holidayMigrationComplete' &&
+            ['set', 'setIfAbsent'].contains(operation) &&
+            value is bool) {
+          continue;
+        }
+        throw const FormatException('Pending operation path is not supported');
       }
     }
     return result;
