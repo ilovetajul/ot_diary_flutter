@@ -64,7 +64,7 @@ class ExtraTools {
       final local = prefs.getDouble(key);
       if (local != null && local.isFinite && local > 0 && local <= 744) {
         await DatabaseService.queueUserSetting(
-          _targetCloudPath(year, month),
+          _targetCloudPath(uid, year, month),
           value: local,
           onlyIfAbsent: true,
         );
