@@ -1,4 +1,4 @@
-name: OT Diary 2.2.1 — Stability CI
+name: OT Diary 2.2.2 — Final Stability CI
 
 on:
   push:
@@ -97,8 +97,9 @@ jobs:
           test -f android/settings.gradle
           test -f android/app/build.gradle
           grep -F 'applicationId "com.otdiary.app"' android/app/build.gradle
-          grep -F 'versionName "2.2.1"' android/app/build.gradle
-          grep -F 'version: 2.2.1+4' pubspec.yaml
+          grep -F 'versionName "2.2.2"' android/app/build.gradle
+          grep -F 'versionCode 5' android/app/build.gradle
+          grep -F 'version: 2.2.2+5' pubspec.yaml
 
       - name: Get dependencies
         run: flutter pub get
@@ -142,7 +143,7 @@ jobs:
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: OT-Diary-2.2.1-debug-apk
+          name: OT-Diary-2.2.2-debug-apk
           path: build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
           retention-days: 14
@@ -157,7 +158,7 @@ jobs:
       - name: Upload release-mode APK (debug-signed)
         uses: actions/upload-artifact@v4
         with:
-          name: OT-Diary-2.2.1-release-mode-debug-signed
+          name: OT-Diary-2.2.2-release-mode-debug-signed
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
           retention-days: 14
