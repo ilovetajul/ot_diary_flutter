@@ -21,6 +21,15 @@ class ExtraTools {
   static String dateKey(int year, int month, int day) => '${monthKey(year, month)}_${day.toString().padLeft(2, '0')}';
   static bool validHours(double? value) => OtEntryValidator.isValidHours(value);
   static bool validMonth(String key) => RegExp(r'^(19\d{2}|20\d{2}|21\d{2})_(0[1-9]|1[0-2])$').hasMatch(key);
+  static List<String> uniqueValidHolidayDates(Iterable<Object?> values) {
+    final dates = <String>{};
+    for (final value in values) {
+      if (value is String && validHolidayDate(value)) dates.add(value);
+    }
+    final result = dates.toList()..sort();
+    return result;
+  }
+
   static bool validHolidayDate(String value) {
     if (!RegExp(r'^(19|20|21)[0-9]{2}_(0[1-9]|1[0-2])_(0[1-9]|[12][0-9]|3[01])
     final p = key.split('_');
@@ -800,7 +809,7 @@ class ExtraTools {
     if (holidays is List) {
       final localKey = 'ot_holidays_$uid';
       final values = (prefs.getStringList(localKey) ?? <String>[]).toSet();
-      for (final item in holidays.whereType<String>().toSet()) {
+      for (final item in uniqueValidHolidayDates(holidays)) {
         if (!validHolidayDate(item)) continue;
         final parts = item.split('_');
         final path = 'users/$uid/settings/holidays/${parts[0]}_${parts[1]}/$item';
