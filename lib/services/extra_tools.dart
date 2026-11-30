@@ -47,10 +47,22 @@ class ExtraTools {
   }
 
   static bool validHolidayDate(String value) {
-    if (!RegExp(r'^(19|20|21)[0-9]{2}_(0[1-9]|1[0-2])_(0[1-9]|[12][0-9]|3[01])
-    final p = key.split('_');
-    return DateTime(int.parse(p[0]), int.parse(p[1]) + 1, 0).day;
+    if (!RegExp(r'^(19|20|21)[0-9]{2}_(0[1-9]|1[0-2])_(0[1-9]|[12][0-9]|3[01])$').hasMatch(value)) {
+      return false;
+    }
+    final parts = value.split('_');
+    return OtEntryValidator.isValidDate(
+      int.tryParse(parts[0]) ?? 0,
+      int.tryParse(parts[1]) ?? 0,
+      int.tryParse(parts[2]) ?? 0,
+    );
   }
+
+  static int daysIn(String key) {
+    final parts = key.split('_');
+    return DateTime(int.parse(parts[0]), int.parse(parts[1]) + 1, 0).day;
+  }
+
   static Map<String, double> decodeDays(Object? raw, String month) {
     final result = <String, double>{};
     if (!validMonth(month)) return result;
