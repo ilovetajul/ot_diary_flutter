@@ -744,7 +744,7 @@ class ExtraTools {
         final result = await FirebaseDatabase.instance.ref('users/$uid/ot/${month.key}/${day.key}').runTransaction((current) {
           if (current != null) return Transaction.abort();
           return Transaction.success(day.value);
-        }, applyLocally: false).timeout(const Duration(seconds: 15));
+        }, applyLocally: false);
         if (result.committed) restored++;
       }
     }
@@ -800,7 +800,7 @@ class ExtraTools {
     if (holidays is List) {
       final localKey = 'ot_holidays_$uid';
       final values = (prefs.getStringList(localKey) ?? <String>[]).toSet();
-      for (final item in holidays.whereType<String>()) {
+      for (final item in holidays.whereType<String>().toSet()) {
         if (!validHolidayDate(item)) continue;
         final parts = item.split('_');
         final path = 'users/$uid/settings/holidays/${parts[0]}_${parts[1]}/$item';
