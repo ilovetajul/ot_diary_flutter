@@ -102,8 +102,8 @@ class DatabaseService {
       saved = await prefs.setInt(key, value);
     } else if (value is double) {
       saved = await prefs.setDouble(key, value);
-    } else if (value is List<String>) {
-      saved = await prefs.setStringList(key, value);
+    } else if (value is List && value.every((item) => item is String)) {
+      saved = await prefs.setStringList(key, List<String>.from(value));
     } else {
       throw StateError('Unsupported preference type during transaction recovery: $key');
     }
