@@ -519,12 +519,13 @@ class DatabaseService {
           .child('users/$userId/profile/avatar.$safeExtension');
 
       if (_auth.currentUser?.uid != userId) return false;
-      final uploaded = await storageRef
-          .putFile(
-            file,
-            SettableMetadata(contentType: contentType),
-          )
-          .timeout(const Duration(seconds: 30));
+      // Upload is a mutation: Future.timeout would leave the upload running
+      // after reporting failure. Await its actual completion so the pending
+      // photo record remains authoritative until success or a real error.
+      final uploaded = await storageRef.putFile(
+        file,
+        SettableMetadata(contentType: contentType),
+      );
 
       final downloadUrl = await uploaded.ref
           .getDownloadURL()
@@ -534,10 +535,8 @@ class DatabaseService {
       // Do not let a slower old upload replace a newer photo selection.
       if (prefs.getString(_pendingPhotoKey(userId)) != localPath) return true;
 
-      await _db
-          .ref('users/$userId/profile/photoUrl')
-          .set(downloadUrl)
-          .timeout(const Duration(seconds: 12));
+      // The URL write must finish before clearing the pending photo marker.
+      await _db.ref('users/$userId/profile/photoUrl').set(downloadUrl);
 
       final cachedProfile = prefs.getString(_profileKey(userId));
       if (cachedProfile != null) {
