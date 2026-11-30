@@ -148,6 +148,7 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
       _err = '';
     });
 
+    var accountCreated = false;
     try {
       // Save a password-free draft before account creation; bind it to the
       // Firebase UID immediately after successful account creation.
@@ -156,7 +157,10 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
         email: email,
         password: _regPass.text,
       );
-      final uid = credential.user?.uid ?? FirebaseAuth.instance.currentUser?.uid;
+      final createdUser = credential.user ?? FirebaseAuth.instance.currentUser;
+      final uid = createdUser?.uid;
+      accountCreated = uid != null &&
+          createdUser?.email?.trim().toLowerCase() == email.toLowerCase();
       if (uid == null) throw StateError('Account UID unavailable');
       await RegistrationRecoveryService.bindDraftToUid(email, uid, profile);
       await DatabaseService.saveProfile(profile);
@@ -183,7 +187,9 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
       // failed, bind/retry once. If still unsuccessful, keep UID draft so
       // the next login can recover the profile safely.
       final user = FirebaseAuth.instance.currentUser;
-      if (user?.uid != null && user?.email?.trim().toLowerCase() == email.toLowerCase()) {
+      if (accountCreated &&
+          user?.uid != null &&
+          user?.email?.trim().toLowerCase() == email.toLowerCase()) {
         try {
           await RegistrationRecoveryService.bindDraftToUid(email, user!.uid, profile);
           await DatabaseService.saveProfile(profile);
@@ -200,8 +206,9 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
         }
       }
       if (mounted) {
-        setState(() => _err =
-            'প্রোফাইল সেভ নিশ্চিত হয়নি। একই অ্যাকাউন্টে লগইন করলে UID-ভিত্তিক recovery draft থেকে পুনরুদ্ধারের চেষ্টা হবে।');
+        setState(() => _err = accountCreated
+            ? 'প্রোফাইল সেভ নিশ্চিত হয়নি। একই অ্যাকাউন্টে লগইন করলে UID-ভিত্তিক recovery draft থেকে পুনরুদ্ধারের চেষ্টা হবে।'
+            : 'অ্যাকাউন্ট তৈরি করা যায়নি। ইন্টারনেট পরীক্ষা করে আবার চেষ্টা করুন; কোনো পাসওয়ার্ড recovery draft-এ রাখা হয়নি।');
       }
     } finally {
       if (mounted) setState(() => _loading = false);
