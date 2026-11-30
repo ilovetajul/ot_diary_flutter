@@ -368,18 +368,23 @@ class DatabaseService {
         final item = Map<String, dynamic>.from(rawItem);
         try {
           final reference = _db.ref(path);
+          // Do not wrap a Firebase write in Future.timeout: timeout does not
+          // cancel the underlying server write. A late completion could then
+          // overwrite a newer value for the same path. Keep each path's writes
+          // ordered until Firebase acknowledges or returns an actual error;
+          // Firebase's persistent offline queue handles disconnect/reconnect.
           if (item['operation'] == 'remove') {
-            await reference.remove().timeout(const Duration(seconds: 12));
+            await reference.remove();
           } else if (item['operation'] == 'update') {
             final values = Map<String, Object?>.from(item['value'] as Map);
-            await reference.update(values).timeout(const Duration(seconds: 12));
+            await reference.update(values);
           } else if (item['operation'] == 'set') {
-            await reference.set(item['value']).timeout(const Duration(seconds: 12));
+            await reference.set(item['value']);
           } else if (item['operation'] == 'setIfAbsent') {
             await reference.runTransaction((currentData) {
               if (currentData != null) return Transaction.abort();
               return Transaction.success(item['value']);
-            }, applyLocally: false).timeout(const Duration(seconds: 12));
+            }, applyLocally: false);
           } else {
             throw StateError('Unknown pending operation');
           }
