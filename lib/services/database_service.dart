@@ -788,6 +788,59 @@ class DatabaseService {
     }
   }
 
+  /// Restore one OT day without overwriting an existing cloud value.
+  /// Offline mode stores a UID-scoped setIfAbsent operation in the durable queue.
+  static Future<bool> queueRestoreMissingOTDay(
+    int year,
+    int month,
+    int day,
+    double backupHours,
+  ) async {
+    final userId = _auth.currentUser?.uid;
+    if (userId == null) throw StateError('No authenticated account');
+    if (_auth.currentUser?.uid != userId) throw StateError('Account changed');
+    OtEntryValidator.validate(year, month, day, backupHours);
+    if (backupHours <= 0) throw ArgumentError('Restore OT must be greater than zero');
+
+    final key = _monthKey(year, month);
+    final cacheKey = _cacheKey(key, userId);
+    final path = 'users/$userId/ot/$key/$day';
+    var queued = false;
+    await _withQueueLock<void>((queue, prefs) async {
+      if (_auth.currentUser?.uid != userId) throw StateError('Account changed');
+      final raw = prefs.getString(cacheKey);
+      Map<int, double> local = <int, double>{};
+      if (raw != null) {
+        try {
+          local = _decodeHours(jsonDecode(raw), year: year, month: month);
+        } catch (_) {
+          throw StateError('Local OT cache is malformed; preserve it and recover before restore');
+        }
+      }
+      final localValue = local[day];
+      final valueToQueue = localValue ?? backupHours;
+      if (localValue == null) {
+        local[day] = backupHours;
+        final saved = await prefs.setString(cacheKey, jsonEncode(_encodeHours(local)));
+        if (!saved) throw StateError('Could not save restored OT cache');
+      }
+      // Never replace an already queued user edit or delete.
+      if (!queue.containsKey(path)) {
+        queue[path] = <String, dynamic>{
+          'operation': 'setIfAbsent',
+          'value': valueToQueue,
+        };
+        _queueRevision++;
+        queued = true;
+      }
+      if (!_connected) _syncStatus = 'waiting_to_sync';
+    }, userId: userId);
+    if (_connected && _auth.currentUser?.uid == userId) {
+      unawaited(syncPendingWrites());
+    }
+    return queued;
+  }
+
   static Future<void> resetMonth(int year, int month) async {
     final userId = _auth.currentUser?.uid;
     if (userId == null) return;
