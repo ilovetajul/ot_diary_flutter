@@ -206,3 +206,23 @@ jobs:
             echo "::error::PRODUCTION SIGNING = BLOCKED. Missing private keystore or matching certificate verification. This build is not production-release eligible."
             exit 1
           fi
+
+  firebase-rules:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout committed rules and tests
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Firebase Rules test dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Run Realtime Database and Storage Rules Emulator tests
+        run: npx firebase emulators:exec --project demo-otdiary --only database,storage "npm run test:rules"
