@@ -319,6 +319,7 @@ class ExtraTools {
     final ot = <String, Map<String, double>>{};
     final cloudTargets = <String, double>{};
     final cloudHolidays = <String>{};
+    final cloudHolidayTombstones = <String>{};
     Map<String, dynamic>? profile;
     var cloudComplete = false;
     String reason = 'ক্লাউড ডেটা পাওয়া যায়নি; লোকাল ডেটা থেকে আংশিক ব্যাকআপ তৈরি হয়েছে।';
@@ -362,13 +363,20 @@ class ExtraTools {
                 for (final dateEntry in (monthEntry.value as Map).entries) {
                   final date = '${dateEntry.key}';
                   final parts = date.split('_');
-                  if (dateEntry.value == true && parts.length == 3 &&
+                  if ((dateEntry.value == true || dateEntry.value == false) &&
+                      parts.length == 3 &&
                       date.startsWith('${month}_') &&
                       OtEntryValidator.isValidDate(
                         int.tryParse(parts[0]) ?? 0,
                         int.tryParse(parts[1]) ?? 0,
                         int.tryParse(parts[2]) ?? 0,
-                      )) cloudHolidays.add(date);
+                      )) {
+                    if (dateEntry.value == true) {
+                      cloudHolidays.add(date);
+                    } else {
+                      cloudHolidayTombstones.add(date);
+                    }
+                  }
                 }
               }
             }
@@ -424,7 +432,7 @@ class ExtraTools {
         }
         final item = Map<String, dynamic>.from(entry.value as Map);
         final operation = item['operation'];
-        if (!['set', 'update', 'remove'].contains(operation)) {
+        if (!['set', 'setIfAbsent', 'update', 'remove'].contains(operation)) {
           throw const FormatException('Pending queue operation is unknown.');
         }
         pendingOperations.add(<String, dynamic>{
@@ -470,10 +478,12 @@ class ExtraTools {
                 int.tryParse(dateParts[1]) ?? 0,
                 int.tryParse(dateParts[2]) ?? 0,
               )) throw const FormatException('Pending holiday date is invalid.');
-          if (operation == 'remove') {
+          if (operation == 'remove' || item['value'] == false) {
             cloudHolidays.remove(date);
+            cloudHolidayTombstones.add(date);
           } else if (item['value'] == true) {
             cloudHolidays.add(date);
+            cloudHolidayTombstones.remove(date);
           } else {
             throw const FormatException('Pending holiday value is invalid.');
           }
@@ -510,7 +520,8 @@ class ExtraTools {
       }
     }
     final holidaysSet = Set<String>.from(cloudHolidays)
-      ..addAll(prefs.getStringList('ot_holidays_$uid') ?? <String>[]);
+      ..addAll(prefs.getStringList('ot_holidays_$uid') ?? <String>[])
+      ..removeAll(cloudHolidayTombstones);
     final holidays = holidaysSet.toList();
     final pendingPhoto = prefs.getString('ot_pending_profile_photo_$uid');
     final hasPendingPhoto = pendingPhoto != null && pendingPhoto.isNotEmpty;
@@ -562,7 +573,7 @@ class ExtraTools {
         final path = rawOperation['path']?.toString() ?? '';
         final operation = rawOperation['operation'];
         if (!path.startsWith('users/$uid/') ||
-            !['set', 'update', 'remove'].contains(operation)) {
+            !['set', 'setIfAbsent', 'update', 'remove'].contains(operation)) {
           throw const FormatException('Pending operation UID/path mismatch');
         }
       }
