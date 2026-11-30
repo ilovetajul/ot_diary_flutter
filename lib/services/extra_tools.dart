@@ -743,18 +743,39 @@ class ExtraTools {
   static Future<int> restoreMissing(Map<String, dynamic> backup) async {
     final uid = account;
     final data = validatedBackup(backup, uid);
-    if (!DatabaseService.isOnline || await DatabaseService.hasPendingChanges()) {
-      throw StateError('Connect to the internet and sync pending changes first');
+    if (await DatabaseService.hasPendingChanges()) {
+      throw StateError('Existing pending changes must be resolved before restore');
     }
+    var online = DatabaseService.isOnline;
     var restored = 0;
     for (final month in data.entries) {
       for (final day in month.value.entries) {
-        if (account != uid || !DatabaseService.isOnline) throw StateError('Connection or account changed; safe to retry');
-        final result = await FirebaseDatabase.instance.ref('users/$uid/ot/${month.key}/${day.key}').runTransaction((current) {
-          if (current != null) return Transaction.abort();
-          return Transaction.success(day.value);
-        }, applyLocally: false);
-        if (result.committed) restored++;
+        if (account != uid) throw StateError('Account changed; restore stopped safely');
+        online = DatabaseService.isOnline;
+        if (online) {
+          try {
+            final result = await FirebaseDatabase.instance
+                .ref('users/$uid/ot/${month.key}/${day.key}')
+                .runTransaction((current) {
+              if (current != null) return Transaction.abort();
+              return Transaction.success(day.value);
+            }, applyLocally: false);
+            if (result.committed) restored++;
+          } catch (_) {
+            if (DatabaseService.isOnline) rethrow;
+            online = false;
+          }
+        }
+        if (!online) {
+          final parts = month.key.split('_');
+          final queued = await DatabaseService.queueRestoreMissingOTDay(
+            int.parse(parts[0]),
+            int.parse(parts[1]),
+            int.parse(day.key),
+            day.value,
+          );
+          if (queued) restored++;
+        }
       }
     }
     final prefs = await SharedPreferences.getInstance();
@@ -775,13 +796,6 @@ class ExtraTools {
         final parts = month.split('_');
         final year = int.parse(parts[0]);
         final monthNumber = int.parse(parts[1]);
-        final cloud = await DatabaseService.readCloudSettingResult(
-          _targetCloudPath(uid, year, monthNumber),
-        );
-        if (!cloud.readable) {
-          throw StateError('Cannot verify existing cloud target for $month');
-        }
-        if (cloud.exists) continue; // never overwrite an existing cloud target
         final localExists = prefs.containsKey(key);
         final localValue = prefs.getDouble(key);
         final safeLocal = localExists &&
@@ -790,9 +804,39 @@ class ExtraTools {
             localValue > 0 &&
             localValue <= 744;
         final valueToSync = safeLocal ? localValue : hours;
-        // A local target can be present while the cloud record is missing.
-        // Queue the current local value rather than skipping it or replacing it
-        // with the backup's older value.
+        if (!DatabaseService.isOnline) {
+          await DatabaseService.queueUserSetting(
+            _targetCloudPath(uid, year, monthNumber),
+            value: valueToSync,
+            onlyIfAbsent: true,
+          );
+          if (!safeLocal) {
+            final saved = await prefs.setDouble(key, hours);
+            if (!saved) throw StateError('Could not persist restored target $month');
+          }
+          continue;
+        }
+        final cloud = await DatabaseService.readCloudSettingResult(
+          _targetCloudPath(uid, year, monthNumber),
+        );
+        if (!cloud.readable) {
+          if (!DatabaseService.isOnline) {
+            await DatabaseService.queueUserSetting(
+              _targetCloudPath(uid, year, monthNumber),
+              value: valueToSync,
+              onlyIfAbsent: true,
+            );
+            if (!safeLocal) {
+              final saved = await prefs.setDouble(key, hours);
+              if (!saved) throw StateError('Could not persist restored target $month');
+            }
+            continue;
+          }
+          throw StateError('Cannot verify existing cloud target for $month');
+        }
+        if (cloud.exists) continue; // never overwrite an existing cloud target
+        // Local may exist while Cloud is missing. Queue the current local
+        // value rather than skipping it or replacing it with older backup data.
         await DatabaseService.queueUserSetting(
           _targetCloudPath(uid, year, monthNumber),
           value: valueToSync,
@@ -813,8 +857,26 @@ class ExtraTools {
         if (!validHolidayDate(item)) continue;
         final parts = item.split('_');
         final path = 'users/$uid/settings/holidays/${parts[0]}_${parts[1]}/$item';
+        if (!DatabaseService.isOnline) {
+          await DatabaseService.queueUserSetting(
+            path,
+            value: true,
+            onlyIfAbsent: true,
+          );
+          values.add(item);
+          continue;
+        }
         final cloud = await DatabaseService.readCloudSettingResult(path);
         if (!cloud.readable) {
+          if (!DatabaseService.isOnline) {
+            await DatabaseService.queueUserSetting(
+              path,
+              value: true,
+              onlyIfAbsent: true,
+            );
+            values.add(item);
+            continue;
+          }
           throw StateError('Cannot verify existing cloud holiday $item');
         }
         if (cloud.exists) {
@@ -823,10 +885,8 @@ class ExtraTools {
           if (cloud.value == true) values.add(item);
           continue;
         }
-        // If Local already had this holiday but Cloud is missing it, queue
-        // that existing local value. Otherwise restore from the backup.
-        final shouldRestore = values.contains(item) || holidays.contains(item);
-        if (!shouldRestore) continue;
+        // Local may exist while Cloud is missing; add an idempotent cloud
+        // operation and preserve the existing local set.
         await DatabaseService.queueUserSetting(
           path,
           value: true,
