@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/user_profile.dart';
 import '../utils/ot_entry_validator.dart';
+import '../utils/profile_photo_validator.dart';
 
 /// Local-first data access.
 ///
@@ -628,8 +629,14 @@ class DatabaseService {
     final appDirectory = await getApplicationDocumentsDirectory();
     final photoDirectory = Directory('${appDirectory.path}/ot_diary/profile_photos');
     await photoDirectory.create(recursive: true);
-    final sourceExtension = source.path.split('.').last.toLowerCase();
-    final extension = ['png', 'webp'].contains(sourceExtension) ? sourceExtension : 'jpg';
+    final fileSize = await source.length();
+    final header = await source.openRead(0, 12).expand((chunk) => chunk).toList();
+    final extension = ProfilePhotoValidator.detectExtension(header, fileSize);
+    if (extension == null) {
+      throw const FormatException(
+        'Profile photo must be a valid JPEG/PNG/WebP file smaller than 5 MiB',
+      );
+    }
     final destination = File(
       '${photoDirectory.path}/avatar_${userId}_${DateTime.now().microsecondsSinceEpoch}.$extension',
     );
