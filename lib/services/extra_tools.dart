@@ -230,19 +230,54 @@ class ExtraTools {
       final value = double.tryParse('${profile[field]}');
       if (value == null || !value.isFinite || value < 0) return false;
     }
+
     final ot = raw['ot'];
-    if (ot == null) return true;
-    if (ot is! Map) return false;
-    for (final entry in ot.entries) {
-      final month = '${entry.key}';
-      if (!validMonth(month) || (entry.value is! Map && entry.value is! List)) {
-        return false;
+    if (ot != null) {
+      if (ot is! Map) return false;
+      for (final entry in ot.entries) {
+        final month = '${entry.key}';
+        if (!validMonth(month) || (entry.value is! Map && entry.value is! List)) {
+          return false;
+        }
+        final decoded = decodeDays(entry.value, month);
+        final sourceCount = entry.value is Map
+            ? (entry.value as Map).length
+            : (entry.value as List).where((value) => value != null).length;
+        if (decoded.length != sourceCount) return false;
       }
-      final decoded = decodeDays(entry.value, month);
-      final sourceCount = entry.value is Map
-          ? (entry.value as Map).length
-          : (entry.value as List).where((value) => value != null).length;
-      if (decoded.length != sourceCount) return false;
+    }
+
+    final settings = raw['settings'];
+    if (settings != null) {
+      if (settings is! Map) return false;
+      final monthlyTargets = settings['monthlyTargets'];
+      if (monthlyTargets != null) {
+        if (monthlyTargets is! Map) return false;
+        for (final entry in monthlyTargets.entries) {
+          final month = '${entry.key}';
+          final hours = double.tryParse('${entry.value}');
+          if (!validMonth(month) || hours == null ||
+              !hours.isFinite || hours <= 0 || hours > 744) return false;
+        }
+      }
+      final holidays = settings['holidays'];
+      if (holidays != null) {
+        if (holidays is! Map) return false;
+        for (final monthEntry in holidays.entries) {
+          final month = '${monthEntry.key}';
+          if (!validMonth(month) || monthEntry.value is! Map) return false;
+          for (final dateEntry in (monthEntry.value as Map).entries) {
+            final date = '${dateEntry.key}';
+            final parts = date.split('_');
+            if (parts.length != 3 || dateEntry.value is! bool ||
+                !OtEntryValidator.isValidDate(
+                  int.tryParse(parts[0]) ?? 0,
+                  int.tryParse(parts[1]) ?? 0,
+                  int.tryParse(parts[2]) ?? 0,
+                ) || !date.startsWith('${month}_')) return false;
+          }
+        }
+      }
     }
     return true;
   }
@@ -264,6 +299,8 @@ class ExtraTools {
     final uid = account;
     final prefs = await SharedPreferences.getInstance();
     final ot = <String, Map<String, double>>{};
+    final cloudTargets = <String, double>{};
+    final cloudHolidays = <String>{};
     Map<String, dynamic>? profile;
     var cloudComplete = false;
     String reason = 'ক্লাউড ডেটা পাওয়া যায়নি; লোকাল ডেটা থেকে আংশিক ব্যাকআপ তৈরি হয়েছে।';
@@ -286,6 +323,36 @@ class ExtraTools {
             for (final entry in months.entries) {
               final key = '${entry.key}';
               if (validMonth(key)) ot[key] = decodeDays(entry.value, key);
+            }
+          }
+          final settings = raw['settings'];
+          if (settings is Map) {
+            final monthlyTargets = settings['monthlyTargets'];
+            if (monthlyTargets is Map) {
+              for (final entry in monthlyTargets.entries) {
+                final month = '${entry.key}';
+                final hours = double.tryParse('${entry.value}');
+                if (validMonth(month) && hours != null && hours.isFinite &&
+                    hours > 0 && hours <= 744) cloudTargets[month] = hours;
+              }
+            }
+            final holidayMonths = settings['holidays'];
+            if (holidayMonths is Map) {
+              for (final monthEntry in holidayMonths.entries) {
+                final month = '${monthEntry.key}';
+                if (!validMonth(month) || monthEntry.value is! Map) continue;
+                for (final dateEntry in (monthEntry.value as Map).entries) {
+                  final date = '${dateEntry.key}';
+                  final parts = date.split('_');
+                  if (dateEntry.value == true && parts.length == 3 &&
+                      date.startsWith('${month}_') &&
+                      OtEntryValidator.isValidDate(
+                        int.tryParse(parts[0]) ?? 0,
+                        int.tryParse(parts[1]) ?? 0,
+                        int.tryParse(parts[2]) ?? 0,
+                      )) cloudHolidays.add(date);
+                }
+              }
             }
           }
           cloudComplete = isCompleteCloudSnapshot(raw);
@@ -358,6 +425,42 @@ class ExtraTools {
             ..._safeProfile(item['value'] as Map),
           };
         }
+        final targetPathPrefix = 'users/$uid/settings/monthlyTargets/';
+        if (path.startsWith(targetPathPrefix)) {
+          final month = path.substring(targetPathPrefix.length);
+          if (!validMonth(month)) continue;
+          if (operation == 'remove') {
+            cloudTargets.remove(month);
+          } else {
+            final hours = double.tryParse('${item['value']}');
+            if (hours == null || !hours.isFinite || hours <= 0 || hours > 744) {
+              throw const FormatException('Pending target value is invalid.');
+            }
+            cloudTargets[month] = hours;
+          }
+          continue;
+        }
+        final holidayPathPrefix = 'users/$uid/settings/holidays/';
+        if (path.startsWith(holidayPathPrefix)) {
+          final parts = path.substring(holidayPathPrefix.length).split('/');
+          if (parts.length != 2 || !validMonth(parts[0])) continue;
+          final date = parts[1];
+          final dateParts = date.split('_');
+          if (dateParts.length != 3 ||
+              !OtEntryValidator.isValidDate(
+                int.tryParse(dateParts[0]) ?? 0,
+                int.tryParse(dateParts[1]) ?? 0,
+                int.tryParse(dateParts[2]) ?? 0,
+              )) throw const FormatException('Pending holiday date is invalid.');
+          if (operation == 'remove') {
+            cloudHolidays.remove(date);
+          } else if (item['value'] == true) {
+            cloudHolidays.add(date);
+          } else {
+            throw const FormatException('Pending holiday value is invalid.');
+          }
+          continue;
+        }
         final pathPrefix = 'users/$uid/ot/';
         if (!path.startsWith(pathPrefix)) continue;
         final parts = path.substring(pathPrefix.length).split('/');
@@ -379,16 +482,18 @@ class ExtraTools {
       }
     }
 
-    final targets = <String, double>{};
+    final targets = Map<String, double>.from(cloudTargets);
     final targetPrefix = 'ot_target_${uid}_';
     for (final key in prefs.getKeys().where((key) => key.startsWith(targetPrefix))) {
       final month = key.substring(targetPrefix.length);
       final value = prefs.getDouble(key);
       if (validMonth(month) && value != null && value.isFinite && value > 0 && value <= 744) {
-        targets[month] = value;
+        targets.putIfAbsent(month, () => value);
       }
     }
-    final holidays = prefs.getStringList('ot_holidays_$uid') ?? <String>[];
+    final holidaysSet = Set<String>.from(cloudHolidays)
+      ..addAll(prefs.getStringList('ot_holidays_$uid') ?? <String>[]);
+    final holidays = holidaysSet.toList();
     final pendingPhoto = prefs.getString('ot_pending_profile_photo_$uid');
     final hasPendingPhoto = pendingPhoto != null && pendingPhoto.isNotEmpty;
     final complete = cloudComplete && !hasPendingPhoto;
