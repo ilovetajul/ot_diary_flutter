@@ -78,3 +78,64 @@ Run #37 passed Analyze, unit/widget tests, Android embedding verification, Debug
 - No performance benchmark or two-device conflict test was run.
 
 The previous reports did not provide a comparable numeric rating scale. Current provisional ratings are recorded in the Merge Readiness report; no unsupported rating increase is claimed.
+
+## 2.2.3 production-readiness re-audit
+
+- Branch: `fix/ot-diary-v2.2.3-production-readiness`
+- Base: `fix/ot-diary-v2.2.2-final-stability`
+- CI-validated source: `afa9e60b27a83bf23975cc95a4280b3c8226ea7a`
+- Run #116: PASS — Analyze, 18 Flutter tests, coverage, Debug and unsigned release-mode APK.
+- Firebase Rules Emulator: 12 PASS, 0 FAIL.
+
+| Finding | Severity | Current status |
+|---|---|---|
+| OT optimistic rollback used an already-mutated value | Critical | Fixed in source; CI PASS; injected DB-failure widget test absent |
+| Rapid edit dropped during active save | High | Input lock and dirty-entry month guard; CI PASS |
+| Retry timer owned by previous UID | High | UID-owned retry timer; device account-switch test NOT TESTED |
+| Timed-out RTDB mutation could complete out of order | Critical | Removed non-cancelling write timeout; race test NOT TESTED |
+| Storage Rules regex syntax invalid | Critical | Fixed; Emulator PASS |
+| Leap day validation absent in Rules | High | Added; 2024/2025/2100 emulator cases PASS |
+| Full backup/restore consistency/profile restore | High | PARTIALLY FIXED; integration/UI gaps remain |
+| Production signing/update certificate match | Critical release gate | BLOCKED |
+| Live Firebase Rules | Critical release gate | NOT DEPLOYED / NOT VERIFIED |
+| Physical device/multi-device validation | High | NOT TESTED |
+
+CI evidence does not substitute for device or live Firebase verification.
+
+
+## 2.2.3.1 final correction re-audit
+
+- Holiday calendar validation and deduplication corrected.
+- Additive Target/Holiday local-cloud reconciliation; preserve false holiday tombstones.
+- Selectable restore categories; Profile fields use missing-only setIfAbsent; offline OT uses UID-owned durable setIfAbsent queue.
+- Removed non-cancelling RTDB/photo mutation timeouts.
+- Android versionName 2.2.3.1 / code 7; valid Flutter SemVer 2.2.3+7.
+- CI Run #168 on 84a593fe: Analyze/tests/coverage/Rules PASS; Debug APK build IN PROGRESS at report time. Safe Build #227: Rules PASS, Debug build IN PROGRESS, signing gate BLOCKED.
+- Restore preview is backup-count/category preview, not full local-cloud conflict table; partial failure detail incomplete. Profile photo bytes excluded.
+- pubspec.lock generated but not committed; npm lockfile absent. Live Rules/device tests/signing NOT VERIFIED.
+
+**Production readiness: NO-GO.**
+
+
+## Final CI confirmation — source commit 84a593fe3abf923f50d1f07596f9682f4b9d965e
+
+Production Readiness CI Run #168 COMPLETED SUCCESS:
+- Analyze PASS
+- Flutter unit/widget tests: 20 PASS
+- Coverage generation PASS
+- Firebase Rules Emulator: 12 PASS, 0 FAIL
+- Android embedding verification PASS
+- Debug APK build and upload PASS
+- Release-mode unsigned test APK build and upload PASS
+
+Artifacts:
+- Debug APK: https://github.com/ilovetajul/ot_diary_flutter/actions/runs/46433897559/artifacts/15386113201
+- Unsigned release-mode test APK: https://github.com/ilovetajul/ot_diary_flutter/actions/runs/46433897559/artifacts/15385663362
+- Resolved pubspec.lock artifact: https://github.com/ilovetajul/ot_diary_flutter/actions/runs/46433897559/artifacts/15386721708
+- Coverage report: https://github.com/ilovetajul/ot_diary_flutter/actions/runs/46433897559/artifacts/15386697094
+
+Safe Build Run #227 COMPLETED FAILURE ONLY at `Production release gate`:
+`PRODUCTION SIGNING = BLOCKED. Missing private keystore or matching certificate verification.`
+Debug and unsigned release-mode artifacts were built/uploaded before this intentional gate. This is not a production-signed APK.
+
+The above evidence is for source commit 84a593fe; report-only commits follow it. Latest documentation head has a fresh CI run pending/in progress.

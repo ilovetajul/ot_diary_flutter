@@ -12,6 +12,23 @@ import '../models/user_profile.dart';
 import '../utils/ot_entry_validator.dart';
 import '../utils/profile_photo_validator.dart';
 
+class CloudSettingReadResult {
+  const CloudSettingReadResult({
+    required this.readable,
+    required this.exists,
+    this.value,
+  });
+
+  const CloudSettingReadResult.unavailable()
+      : readable = false,
+        exists = false,
+        value = null;
+
+  final bool readable;
+  final bool exists;
+  final Object? value;
+}
+
 /// Local-first data access.
 ///
 /// Existing cloud paths are intentionally preserved:
@@ -29,8 +46,10 @@ class DatabaseService {
   static int _queueRevision = 0;
   static Future<void> _queueLock = Future<void>.value();
   static Timer? _syncRetryTimer;
+  static String? _syncRetryUid;
   static int _syncRetryAttempt = 0;
   static String? _syncBlockedUid;
+  static String? _syncRecoveryUid;
   static String _syncStatus = 'saved_on_device';
   static String _syncError = '';
 
@@ -41,6 +60,7 @@ class DatabaseService {
       case 'permission_denied': return 'Permission Denied — Firebase Rules/Access পরীক্ষা করুন';
       case 'sync_failed': return 'Sync Failed — ডেটা ডিভাইসে আছে, পুনরায় চেষ্টা হবে';
       case 'waiting_to_sync': return 'Waiting to Sync — ইন্টারনেট/Retry অপেক্ষায়';
+      case 'recovery_required': return 'Recovery Required — Profile Photo ফাইল পুনরায় নির্বাচন করুন';
       default: return 'Saved on Device — লোকাল ডেটা সংরক্ষিত';
     }
   }
@@ -58,6 +78,83 @@ class DatabaseService {
   static String _pendingKey(String userId) => 'ot_pending_sync_$userId';
   static String _photoPathKey([String? userId]) => 'ot_profile_photo_path_${userId ?? uid}';
   static String _pendingPhotoKey([String? userId]) => 'ot_pending_profile_photo_${userId ?? uid}';
+  static String _transactionJournalKey(String userId) => 'ot_transaction_journal_$userId';
+
+  static bool _isUserDataKey(String key, String userId) =>
+      key.startsWith('ot_${userId}_') ||
+      key.startsWith('ot_target_${userId}_') ||
+      key == 'ot_holidays_$userId' ||
+      key == _profileKey(userId) ||
+      key == _pendingKey(userId) ||
+      key == _photoPathKey(userId) ||
+      key == _pendingPhotoKey(userId);
+
+  static Future<void> _restorePreferenceValue(
+    SharedPreferences prefs,
+    String key,
+    dynamic value,
+  ) async {
+    bool saved;
+    if (value is String) {
+      saved = await prefs.setString(key, value);
+    } else if (value is bool) {
+      saved = await prefs.setBool(key, value);
+    } else if (value is int) {
+      saved = await prefs.setInt(key, value);
+    } else if (value is double) {
+      saved = await prefs.setDouble(key, value);
+    } else if (value is List && value.every((item) => item is String)) {
+      saved = await prefs.setStringList(key, List<String>.from(value));
+    } else {
+      throw StateError('Unsupported preference type during transaction recovery: $key');
+    }
+    if (!saved) throw StateError('Could not restore preference: $key');
+  }
+
+  static Future<void> _recoverTransactionJournal(
+    SharedPreferences prefs,
+    String userId,
+  ) async {
+    final journalKey = _transactionJournalKey(userId);
+    final raw = prefs.getString(journalKey);
+    if (raw == null) return;
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map || decoded['state'] is! String || decoded['snapshot'] is! Map) {
+      throw FormatException('Transaction journal is malformed; original data retained');
+    }
+    if (decoded['state'] == 'committed') {
+      await prefs.remove(journalKey);
+      return;
+    }
+    if (decoded['state'] != 'pending') {
+      throw FormatException('Transaction journal state is unknown; original data retained');
+    }
+    final snapshot = Map<String, dynamic>.from(decoded['snapshot'] as Map);
+    final currentKeys = prefs.getKeys().where((key) => _isUserDataKey(key, userId)).toList();
+    for (final key in currentKeys) {
+      if (!snapshot.containsKey(key)) await prefs.remove(key);
+    }
+    for (final entry in snapshot.entries) {
+      await _restorePreferenceValue(prefs, entry.key, entry.value);
+    }
+    await prefs.remove(journalKey);
+  }
+
+  static Future<void> _beginTransactionJournal(
+    SharedPreferences prefs,
+    String userId,
+  ) async {
+    final snapshot = <String, dynamic>{};
+    for (final key in prefs.getKeys().where((key) => _isUserDataKey(key, userId))) {
+      snapshot[key] = prefs.get(key);
+    }
+    final saved = await prefs.setString(
+      _transactionJournalKey(userId),
+      jsonEncode(<String, dynamic>{'state': 'pending', 'snapshot': snapshot}),
+    );
+    if (!saved) throw StateError('Could not persist transaction recovery journal');
+  }
+
 
   static Future<void> initialize() async {
     if (_initialized) return;
@@ -145,7 +242,8 @@ class DatabaseService {
     String userId,
   ) async {
     if (queue.isEmpty) {
-      await prefs.remove(_pendingKey(userId));
+      final removed = await prefs.remove(_pendingKey(userId));
+      if (!removed) throw StateError('Could not persist empty pending sync queue');
     } else {
       final saved = await prefs.setString(_pendingKey(userId), jsonEncode(queue));
       if (!saved) throw StateError('Could not persist pending sync operations');
@@ -167,10 +265,32 @@ class DatabaseService {
     _queueLock = _queueLock.then((_) async {
       try {
         final prefs = await SharedPreferences.getInstance();
-        final queue = await _readQueue(prefs, operationUid);
-        final result = await action(queue, prefs);
-        await _writeQueue(prefs, queue, operationUid);
-        completer.complete(result);
+        await _recoverTransactionJournal(prefs, operationUid);
+        await _beginTransactionJournal(prefs, operationUid);
+        try {
+          final queue = await _readQueue(prefs, operationUid);
+          final result = await action(queue, prefs);
+          await _writeQueue(prefs, queue, operationUid);
+          final journalKey = _transactionJournalKey(operationUid);
+          final journal = jsonDecode(prefs.getString(journalKey)!) as Map;
+          journal['state'] = 'committed';
+          final committed = await prefs.setString(journalKey, jsonEncode(journal));
+          if (!committed) throw StateError('Could not mark local transaction committed');
+          // A leftover committed journal is safe: recovery only removes it.
+          await prefs.remove(journalKey);
+          completer.complete(result);
+        } catch (error, stackTrace) {
+          try {
+            await _recoverTransactionJournal(prefs, operationUid);
+          } catch (recoveryError) {
+            completer.completeError(
+              StateError('Local transaction failed and recovery is required: $recoveryError'),
+              stackTrace,
+            );
+            return;
+          }
+          completer.completeError(error, stackTrace);
+        }
       } catch (error, stackTrace) {
         completer.completeError(error, stackTrace);
       }
@@ -197,9 +317,15 @@ class DatabaseService {
     }
     if (force) {
       if (_syncBlockedUid == syncUid) _syncBlockedUid = null;
+      if (_syncRecoveryUid == syncUid) _syncRecoveryUid = null;
       _syncRetryAttempt = 0;
       _syncRetryTimer?.cancel();
       _syncRetryTimer = null;
+      _syncRetryUid = syncUid;
+    }
+    if (_syncRecoveryUid == syncUid) {
+      _syncStatus = 'recovery_required';
+      return;
     }
     if (!_connected) {
       _syncStatus = 'waiting_to_sync';
@@ -242,13 +368,23 @@ class DatabaseService {
         final item = Map<String, dynamic>.from(rawItem);
         try {
           final reference = _db.ref(path);
+          // Do not wrap a Firebase write in Future.timeout: timeout does not
+          // cancel the underlying server write. A late completion could then
+          // overwrite a newer value for the same path. Keep each path's writes
+          // ordered until Firebase acknowledges or returns an actual error;
+          // Firebase's persistent offline queue handles disconnect/reconnect.
           if (item['operation'] == 'remove') {
-            await reference.remove().timeout(const Duration(seconds: 12));
+            await reference.remove();
           } else if (item['operation'] == 'update') {
             final values = Map<String, Object?>.from(item['value'] as Map);
-            await reference.update(values).timeout(const Duration(seconds: 12));
+            await reference.update(values);
           } else if (item['operation'] == 'set') {
-            await reference.set(item['value']).timeout(const Duration(seconds: 12));
+            await reference.set(item['value']);
+          } else if (item['operation'] == 'setIfAbsent') {
+            await reference.runTransaction((currentData) {
+              if (currentData != null) return Transaction.abort();
+              return Transaction.success(item['value']);
+            }, applyLocally: false);
           } else {
             throw StateError('Unknown pending operation');
           }
@@ -270,7 +406,15 @@ class DatabaseService {
       }
       if (_auth.currentUser?.uid == syncUid && !failed) {
         final prefs = await SharedPreferences.getInstance();
-        await _syncPendingProfilePhoto(prefs, syncUid);
+        final photoSynced = await _syncPendingProfilePhoto(prefs, syncUid);
+        if (!photoSynced) {
+          failed = true;
+          final normalized = _syncError.toLowerCase();
+          permissionDenied = normalized.contains('permission_denied') ||
+              normalized.contains('permission-denied') ||
+              normalized.contains('permission denied');
+          if (permissionDenied) _syncBlockedUid = syncUid;
+        }
       }
     } catch (error) {
       failed = true;
@@ -282,14 +426,24 @@ class DatabaseService {
       if (permissionDenied) _syncBlockedUid = syncUid;
     } finally {
       _syncing = false;
-      if (_auth.currentUser?.uid != syncUid) return;
+      if (_auth.currentUser?.uid != syncUid) {
+        if (_auth.currentUser?.uid != null && _connected) {
+          unawaited(syncPendingWrites());
+        }
+        return;
+      }
       if (failed) {
-        _syncStatus = permissionDenied ? 'permission_denied' : 'sync_failed';
-        if (!permissionDenied) _scheduleSyncRetry(syncUid);
+        _syncStatus = _syncRecoveryUid == syncUid
+            ? 'recovery_required'
+            : (permissionDenied ? 'permission_denied' : 'sync_failed');
+        if (!permissionDenied && _syncRecoveryUid != syncUid) {
+          _scheduleSyncRetry(syncUid);
+        }
       } else {
         _syncRetryAttempt = 0;
         _syncRetryTimer?.cancel();
         _syncRetryTimer = null;
+        _syncRetryUid = syncUid;
         var pending = true;
         try {
           pending = await hasPendingChanges();
@@ -308,11 +462,24 @@ class DatabaseService {
   }
 
   static void _scheduleSyncRetry(String userId) {
-    if (_syncRetryTimer?.isActive ?? false) return;
+    // A timer belonging to a previous account must not suppress this UID's
+    // retry. Keep only one active worker/timer, but transfer timer ownership
+    // safely when the signed-in account changes.
+    if (_syncRetryUid != userId) {
+      _syncRetryTimer?.cancel();
+      _syncRetryTimer = null;
+      _syncRetryAttempt = 0;
+      _syncRetryUid = userId;
+    } else if (_syncRetryTimer?.isActive ?? false) {
+      return;
+    }
+
     _syncRetryAttempt++;
     final exponent = (_syncRetryAttempt - 1).clamp(0, 6);
     final delaySeconds = 1 << exponent;
     _syncRetryTimer = Timer(Duration(seconds: delaySeconds), () {
+      if (_syncRetryUid != userId) return;
+      _syncRetryTimer = null;
       if (_auth.currentUser?.uid == userId &&
           _connected &&
           _syncBlockedUid != userId) {
@@ -321,19 +488,20 @@ class DatabaseService {
     });
   }
 
-  static Future<void> _syncPendingProfilePhoto(
+  static Future<bool> _syncPendingProfilePhoto(
     SharedPreferences prefs,
     String userId,
   ) async {
     final localPath = prefs.getString(_pendingPhotoKey(userId));
-    if (localPath == null || localPath.isEmpty) return;
+    if (localPath == null || localPath.isEmpty) return true;
 
     try {
-      if (_auth.currentUser?.uid != userId) return;
+      if (_auth.currentUser?.uid != userId) return false;
       final file = File(localPath);
       if (!await file.exists()) {
-        await prefs.remove(_pendingPhotoKey(userId));
-        return;
+        _syncRecoveryUid = userId;
+        _syncError = 'Pending profile photo file is missing: select the photo again';
+        return false;
       }
 
       final extension = localPath.split('.').last.toLowerCase();
@@ -350,24 +518,25 @@ class DatabaseService {
           .ref()
           .child('users/$userId/profile/avatar.$safeExtension');
 
-      if (_auth.currentUser?.uid != userId) return;
-      final uploaded = await storageRef
-          .putFile(
-            file,
-            SettableMetadata(contentType: contentType),
-          )
-          .timeout(const Duration(seconds: 30));
+      if (_auth.currentUser?.uid != userId) return false;
+      // Upload is a mutation: Future.timeout would leave the upload running
+      // after reporting failure. Await its actual completion so the pending
+      // photo record remains authoritative until success or a real error.
+      final uploaded = await storageRef.putFile(
+        file,
+        SettableMetadata(contentType: contentType),
+      );
 
       final downloadUrl = await uploaded.ref
           .getDownloadURL()
           .timeout(const Duration(seconds: 15));
 
-      if (_auth.currentUser?.uid != userId) return;
-      // Update only the new photoUrl child; do not replace the profile node.
-      await _db
-          .ref('users/$userId/profile/photoUrl')
-          .set(downloadUrl)
-          .timeout(const Duration(seconds: 12));
+      if (_auth.currentUser?.uid != userId) return false;
+      // Do not let a slower old upload replace a newer photo selection.
+      if (prefs.getString(_pendingPhotoKey(userId)) != localPath) return true;
+
+      // The URL write must finish before clearing the pending photo marker.
+      await _db.ref('users/$userId/profile/photoUrl').set(downloadUrl);
 
       final cachedProfile = prefs.getString(_profileKey(userId));
       if (cachedProfile != null) {
@@ -376,7 +545,8 @@ class DatabaseService {
             jsonDecode(cachedProfile) as Map,
           );
           map['photoUrl'] = downloadUrl;
-          await prefs.setString(_profileKey(userId), jsonEncode(map));
+          final saved = await prefs.setString(_profileKey(userId), jsonEncode(map));
+          if (!saved) throw StateError('Could not update local profile photo URL');
         } catch (_) {
           // Cloud update succeeded; local profile cache can be rebuilt later.
         }
@@ -385,9 +555,10 @@ class DatabaseService {
       if (prefs.getString(_pendingPhotoKey(userId)) == localPath) {
         await prefs.remove(_pendingPhotoKey(userId));
       }
-    } catch (_) {
-      // Storage may not yet be enabled or the device may have gone offline.
-      // Keep the local file and pending path; retry on the next connection.
+      return true;
+    } catch (error) {
+      _syncError = error.toString();
+      return false;
     }
   }
 
@@ -406,7 +577,7 @@ class DatabaseService {
       if (_auth.currentUser?.uid != userId) throw StateError('Account changed');
       if (!onlyIfAbsent || !queue.containsKey(path)) {
         queue[path] = <String, dynamic>{
-          'operation': remove ? 'remove' : 'set',
+          'operation': onlyIfAbsent ? 'setIfAbsent' : (remove ? 'remove' : 'set'),
           'value': remove ? null : value,
         };
         _queueRevision++;
@@ -419,20 +590,36 @@ class DatabaseService {
     }
   }
 
-  /// Returns null when offline, pending locally, missing in cloud, or unreadable.
-  /// Callers retain their local cache in those cases.
-  static Future<Object?> readCloudSetting(String path) async {
+  /// Distinguishes a successful cloud read of a missing value from an
+  /// unavailable read. Callers must not treat a network failure as absence.
+  static Future<CloudSettingReadResult> readCloudSettingResult(String path) async {
     final userId = _auth.currentUser?.uid;
     if (userId == null || !_connected ||
-        !path.startsWith('users/$userId/settings/')) return null;
-    if (await _hasPendingPrefix(path, userId: userId)) return null;
+        !path.startsWith('users/$userId/settings/')) {
+      return const CloudSettingReadResult.unavailable();
+    }
+    if (await _hasPendingPrefix(path, userId: userId)) {
+      return const CloudSettingReadResult.unavailable();
+    }
     try {
       final snapshot = await _db.ref(path).get().timeout(const Duration(seconds: 8));
-      if (_auth.currentUser?.uid != userId || !snapshot.exists) return null;
-      return snapshot.value;
+      if (_auth.currentUser?.uid != userId) {
+        return const CloudSettingReadResult.unavailable();
+      }
+      return CloudSettingReadResult(
+        readable: true,
+        exists: snapshot.exists,
+        value: snapshot.value,
+      );
     } catch (_) {
-      return null;
+      return const CloudSettingReadResult.unavailable();
     }
+  }
+
+  /// Backward-compatible nullable wrapper for existing callers.
+  static Future<Object?> readCloudSetting(String path) async {
+    final result = await readCloudSettingResult(path);
+    return result.readable && result.exists ? result.value : null;
   }
 
   static Future<bool> hasPendingChanges() async {
@@ -601,6 +788,113 @@ class DatabaseService {
     }
   }
 
+  /// Restore one OT day without overwriting an existing cloud value.
+  /// Offline mode stores a UID-scoped setIfAbsent operation in the durable queue.
+  static Future<bool> queueRestoreMissingOTDay(
+    int year,
+    int month,
+    int day,
+    double backupHours,
+  ) async {
+    final userId = _auth.currentUser?.uid;
+    if (userId == null) throw StateError('No authenticated account');
+    if (_auth.currentUser?.uid != userId) throw StateError('Account changed');
+    OtEntryValidator.validate(year, month, day, backupHours);
+    if (backupHours <= 0) throw ArgumentError('Restore OT must be greater than zero');
+
+    final key = _monthKey(year, month);
+    final cacheKey = _cacheKey(key, userId);
+    final path = 'users/$userId/ot/$key/$day';
+    var queued = false;
+    await _withQueueLock<void>((queue, prefs) async {
+      if (_auth.currentUser?.uid != userId) throw StateError('Account changed');
+      final raw = prefs.getString(cacheKey);
+      Map<int, double> local = <int, double>{};
+      if (raw != null) {
+        try {
+          local = _decodeHours(jsonDecode(raw), year: year, month: month);
+        } catch (_) {
+          throw StateError('Local OT cache is malformed; preserve it and recover before restore');
+        }
+      }
+      final localValue = local[day];
+      final valueToQueue = localValue ?? backupHours;
+      if (localValue == null) {
+        local[day] = backupHours;
+        final saved = await prefs.setString(cacheKey, jsonEncode(_encodeHours(local)));
+        if (!saved) throw StateError('Could not save restored OT cache');
+      }
+      // Never replace an already queued user edit or delete.
+      if (!queue.containsKey(path)) {
+        queue[path] = <String, dynamic>{
+          'operation': 'setIfAbsent',
+          'value': valueToQueue,
+        };
+        _queueRevision++;
+        queued = true;
+      }
+      if (!_connected) _syncStatus = 'waiting_to_sync';
+    }, userId: userId);
+    if (_connected && _auth.currentUser?.uid == userId) {
+      unawaited(syncPendingWrites());
+    }
+    return queued;
+  }
+
+  /// Queue a missing profile field without overwriting an existing cloud
+  /// field. Uses RTDB setIfAbsent transaction semantics and UID-owned cache.
+  static Future<bool> queueRestoreProfileField(
+    String field,
+    Object value,
+  ) async {
+    const allowed = <String>{
+      'name', 'idNo', 'basic', 'allowance', 'rate', 'email',
+    };
+    if (!allowed.contains(field)) {
+      throw ArgumentError.value(field, 'field', 'Unsupported profile field');
+    }
+    final userId = _auth.currentUser?.uid;
+    if (userId == null) throw StateError('No authenticated account');
+    final path = 'users/$userId/profile/$field';
+    var queued = false;
+    await _withQueueLock<void>((queue, prefs) async {
+      if (_auth.currentUser?.uid != userId) throw StateError('Account changed');
+      final cacheKey = _profileKey(userId);
+      final raw = prefs.getString(cacheKey);
+      Map<String, dynamic> local = <String, dynamic>{};
+      if (raw != null && raw.isNotEmpty) {
+        try {
+          local = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+        } catch (_) {
+          throw StateError('Local profile cache is malformed; preserve it and recover before restore');
+        }
+      }
+      final current = local[field];
+      final missingLocal = current == null ||
+          (current is String && current.trim().isEmpty);
+      final valueToQueue = missingLocal ? value : current;
+      if (missingLocal) {
+        local[field] = value;
+        final saved = await prefs.setString(cacheKey, jsonEncode(local));
+        if (!saved) throw StateError('Could not save restored profile cache');
+      }
+      // Do not replace an existing user edit already waiting in the queue.
+      if (!queue.containsKey(path)) {
+        queue[path] = <String, dynamic>{
+          'operation': 'setIfAbsent',
+          'value': valueToQueue,
+        };
+        _queueRevision++;
+        queued = true;
+      }
+      if (!_connected) _syncStatus = 'waiting_to_sync';
+    }, userId: userId);
+    if (_connected && _auth.currentUser?.uid == userId) {
+      unawaited(syncPendingWrites());
+    }
+    return queued;
+  }
+
   static Future<void> resetMonth(int year, int month) async {
     final userId = _auth.currentUser?.uid;
     if (userId == null) return;
@@ -646,10 +940,20 @@ class DatabaseService {
       await destination.delete();
       throw StateError('Account changed before photo could be queued');
     }
-    final prefs = await SharedPreferences.getInstance();
-    final pathSaved = await prefs.setString(_photoPathKey(userId), destination.path);
-    final queueSaved = await prefs.setString(_pendingPhotoKey(userId), destination.path);
-    if (!pathSaved || !queueSaved) throw StateError('Could not persist profile photo queue');
+    try {
+      await _withQueueLock<void>((queue, prefs) async {
+        if (_auth.currentUser?.uid != userId) throw StateError('Account changed');
+        final pathSaved = await prefs.setString(_photoPathKey(userId), destination.path);
+        final queueSaved = await prefs.setString(_pendingPhotoKey(userId), destination.path);
+        if (!pathSaved || !queueSaved) {
+          throw StateError('Could not persist profile photo queue');
+        }
+      }, userId: userId);
+    } catch (_) {
+      if (await destination.exists()) await destination.delete();
+      rethrow;
+    }
+    _syncRecoveryUid = null;
     _queueRevision++;
     if (_connected && _auth.currentUser?.uid == userId) {
       unawaited(syncPendingWrites());

@@ -13,6 +13,24 @@ void main() {
     expect(ExtraTools.decodeDays([null, 3, 5.5, null], '2026_11'), {'1': 3.0, '2': 5.5});
     expect(ExtraTools.decodeDays({'29': 4, '30': 3}, '2024_02'), {'29': 4.0});
   });
+  test('validates holiday dates including leap years and duplicate input', () {
+    expect(ExtraTools.validHolidayDate('2026_11_30'), isTrue);
+    expect(ExtraTools.validHolidayDate('2024_02_29'), isTrue);
+    expect(ExtraTools.validHolidayDate('2025_02_29'), isFalse);
+    expect(ExtraTools.validHolidayDate('2026_13_01'), isFalse);
+    expect(ExtraTools.validHolidayDate('2026_04_31'), isFalse);
+    expect(ExtraTools.validHolidayDate('2026_11_00'), isFalse);
+    expect(
+      ExtraTools.uniqueValidHolidayDates([
+        '2026_11_30',
+        '2026_11_30',
+        '2024_02_29',
+        '2025_02_29',
+        '2026_04_31',
+      ]),
+      ['2024_02_29', '2026_11_30'],
+    );
+  });
   test('rejects foreign or malformed backups before restore', () {
     final good = <String, dynamic>{'format': 'ot-diary-backup-v1', 'uid': 'user1', 'ot': {'2026_11': {'1': 3.5}}};
     expect(ExtraTools.validatedBackup(good, 'user1')['2026_11'], {'1': 3.5});
@@ -82,6 +100,21 @@ void main() {
       }),
       isFalse,
     );
+  });
+  test('backup accepts UID-owned set-if-absent profile field restore', () {
+    final backup = <String, dynamic>{
+      'format': 'ot-diary-backup-v1',
+      'uid': 'user1',
+      'ot': <String, dynamic>{},
+      'pendingOperations': [
+        {
+          'path': 'users/user1/profile/rate',
+          'operation': 'setIfAbsent',
+          'value': 60,
+        },
+      ],
+    };
+    expect(() => ExtraTools.validatedBackup(backup, 'user1'), returnsNormally);
   });
   test('backup rejects pending operation metadata from another UID', () {
     final backup = <String, dynamic>{

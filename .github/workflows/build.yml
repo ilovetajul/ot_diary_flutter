@@ -80,12 +80,20 @@ jobs:
           test -f android/settings.gradle
           test -f android/app/build.gradle
           grep -F 'applicationId "com.otdiary.app"' android/app/build.gradle
-          grep -F 'versionName "2.2.2"' android/app/build.gradle
-          grep -F 'versionCode 5' android/app/build.gradle
-          grep -F 'version: 2.2.2+5' pubspec.yaml
+          grep -F 'versionName "2.2.3.1"' android/app/build.gradle
+          grep -F 'versionCode 7' android/app/build.gradle
+          grep -F 'version: 2.2.3+7' pubspec.yaml
 
       - name: Get dependencies
         run: flutter pub get
+
+      - name: Upload resolved Flutter dependency lockfile
+        uses: actions/upload-artifact@v4
+        with:
+          name: OT-Diary-2.2.3-pubspec-lock
+          path: pubspec.lock
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Generate launcher icons
         run: dart run flutter_launcher_icons
@@ -101,6 +109,17 @@ jobs:
 
       - name: Unit and widget tests
         run: flutter test
+
+      - name: Test coverage
+        run: flutter test --coverage
+
+      - name: Upload Flutter coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: OT-Diary-2.2.3-coverage
+          path: coverage/lcov.info
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Verify Android embedding
         shell: bash
@@ -126,22 +145,92 @@ jobs:
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: OT-Diary-2.2.2-debug-apk
+          name: OT-Diary-2.2.3-debug-apk
           path: build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
           retention-days: 14
 
-      - name: Build release-mode APK
+      - name: Configure private release signing (optional)
+        id: signing
+        shell: bash
+        env:
+          OT_DIARY_RELEASE_KEYSTORE_BASE64: ${{ secrets.OT_DIARY_RELEASE_KEYSTORE_BASE64 }}
+          OT_DIARY_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.OT_DIARY_RELEASE_KEYSTORE_PASSWORD }}
+          OT_DIARY_RELEASE_KEY_ALIAS: ${{ secrets.OT_DIARY_RELEASE_KEY_ALIAS }}
+          OT_DIARY_RELEASE_KEY_PASSWORD: ${{ secrets.OT_DIARY_RELEASE_KEY_PASSWORD }}
+          OT_DIARY_RELEASE_CERT_SHA256: ${{ secrets.OT_DIARY_RELEASE_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${OT_DIARY_RELEASE_KEYSTORE_BASE64:-}" || -z "${OT_DIARY_RELEASE_KEYSTORE_PASSWORD:-}" || -z "${OT_DIARY_RELEASE_KEY_ALIAS:-}" || -z "${OT_DIARY_RELEASE_KEY_PASSWORD:-}" || -z "${OT_DIARY_RELEASE_CERT_SHA256:-}" ]]; then
+            echo "status=blocked" >> "$GITHUB_OUTPUT"
+            echo "::warning::PRODUCTION SIGNING = BLOCKED; building an unsigned test APK only."
+            exit 0
+          fi
+          printf '%s' "$OT_DIARY_RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/ot-diary-release.jks"
+          chmod 600 "$RUNNER_TEMP/ot-diary-release.jks"
+          {
+            echo "OT_DIARY_RELEASE_KEYSTORE_PATH=$RUNNER_TEMP/ot-diary-release.jks"
+            echo "OT_DIARY_RELEASE_KEYSTORE_PASSWORD=$OT_DIARY_RELEASE_KEYSTORE_PASSWORD"
+            echo "OT_DIARY_RELEASE_KEY_ALIAS=$OT_DIARY_RELEASE_KEY_ALIAS"
+            echo "OT_DIARY_RELEASE_KEY_PASSWORD=$OT_DIARY_RELEASE_KEY_PASSWORD"
+            echo "OT_DIARY_RELEASE_CERT_SHA256=$OT_DIARY_RELEASE_CERT_SHA256"
+          } >> "$GITHUB_ENV"
+          echo "status=configured" >> "$GITHUB_OUTPUT"
+
+      - name: Build release-mode APK (unsigned when signing is unavailable)
         run: flutter build apk --release
 
-      - name: Report signing limitation
+      - name: Verify production signing certificate
+        id: verify_signing
+        if: steps.signing.outputs.status == 'configured'
+        shell: bash
         run: |
-          echo "::warning::Release build uses debug signing. Production signing remains BLOCKED until the existing keystore and matching certificate are verified."
+          set -euo pipefail
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -n "$APKSIGNER"
+          "$APKSIGNER" verify --verbose --print-certs build/app/outputs/flutter-apk/app-release.apk | tee "$RUNNER_TEMP/apk-cert.txt"
+          actual="$(grep -i 'certificate SHA-256 digest:' "$RUNNER_TEMP/apk-cert.txt" | head -n 1 | sed 's/.*: *//' | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+          expected="$(printf '%s' "$OT_DIARY_RELEASE_CERT_SHA256" | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+          test -n "$actual"
+          if [[ "$actual" != "$expected" ]]; then
+            echo "::error::Release certificate fingerprint does not match the configured expected SHA-256."
+            exit 1
+          fi
+          echo "status=verified" >> "$GITHUB_OUTPUT"
 
-      - name: Upload release-mode APK (debug-signed)
+      - name: Upload release-mode test APK
         uses: actions/upload-artifact@v4
         with:
-          name: OT-Diary-2.2.2-release-mode-debug-signed
+          name: OT-Diary-2.2.3-release-mode-${{ steps.signing.outputs.status }}
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Production release gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${{ steps.verify_signing.outputs.status }}" != "verified" ]]; then
+            echo "::error::PRODUCTION SIGNING = BLOCKED. Missing private keystore or matching certificate verification. This build is not production-release eligible."
+            exit 1
+          fi
+
+  firebase-rules:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout committed rules and tests
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Firebase Rules test dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Run Realtime Database and Storage Rules Emulator tests
+        run: npx firebase emulators:exec --project demo-otdiary --only database,storage "npm run test:rules"

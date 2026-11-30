@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
@@ -35,10 +36,14 @@ class _HomeScreenState extends State<HomeScreen> {
   Map<int, double> _otData = <int, double>{};
   final Map<int, TextEditingController> _controllers = <int, TextEditingController>{};
   final Set<int> _dirtyDays = <int>{};
+  // Capture the last persisted value before the first optimistic keystroke.
+  final Map<int, double?> _previousValues = <int, double?>{};
 
   String? _photoPath;
   bool _saving = false;
   bool _loading = false;
+  final Set<int> _savingDays = <int>{};
+  int _loadRequestId = 0;
   double _monthlyTarget = 120;
 
   @override
@@ -71,6 +76,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     _controllers.clear();
     _dirtyDays.clear();
+    _previousValues.clear();
   }
 
   Future<void> _openExtraTools() async {
@@ -83,22 +89,38 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _loadData() async {
-    if (!mounted) return;
-    setState(() => _loading = true);
-
+    if (!mounted || _saving) return;
+    final requestId = ++_loadRequestId;
     final year = _currentYear;
     final month = _currentMonth + 1;
-    final data = await DatabaseService.getMonthData(year, month);
-    final target = await ExtraTools.target(year, month);
-    if (!mounted || year != _currentYear || month != _currentMonth + 1) return;
-    _monthlyTarget = target;
-    _clearControllers();
-    setState(() {
-      _otData = data;
-      _loading = false;
-    });
-    _initControllers();
-    await ExtraTools.publishWidget(year, month, data);
+    setState(() => _loading = true);
+
+    try {
+      final data = await DatabaseService.getMonthData(year, month);
+      final target = await ExtraTools.target(year, month);
+      if (!mounted ||
+          requestId != _loadRequestId ||
+          year != _currentYear ||
+          month != _currentMonth + 1) {
+        return;
+      }
+      _monthlyTarget = target;
+      _clearControllers();
+      setState(() {
+        _otData = data;
+        _loading = false;
+      });
+      _initControllers();
+      await ExtraTools.publishWidget(year, month, Map<int, double>.from(data));
+    } catch (error) {
+      if (mounted && requestId == _loadRequestId) {
+        _showToast('তথ্য লোড করা যায়নি: $error', error: true);
+      }
+    } finally {
+      if (mounted && requestId == _loadRequestId && _loading) {
+        setState(() => _loading = false);
+      }
+    }
   }
 
   void _initControllers() {
@@ -126,6 +148,14 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _changeMonth(int direction) {
     if (_saving || _loading) return;
+    // Commit pending text before replacing the month controllers. If any save
+    // starts, keep the current month visible until all writes finish.
+    if (_dirtyDays.isNotEmpty) {
+      for (final day in List<int>.from(_dirtyDays)) {
+        _commitDay(day);
+      }
+      if (_saving || _dirtyDays.isNotEmpty) return;
+    }
     _clearControllers();
     setState(() {
       _currentMonth += direction;
@@ -141,8 +171,12 @@ class _HomeScreenState extends State<HomeScreen> {
     _loadData();
   }
 
-  Future<void> _saveDay(int day, double hours) async {
-    if (!mounted) return;
+  Future<void> _saveDay(int day, double hours, double? previousHours) async {
+    if (!mounted || _savingDays.contains(day)) return;
+    final year = _currentYear;
+    final month = _currentMonth + 1;
+    final controller = _controllers[day];
+    _savingDays.add(day);
 
     setState(() {
       _saving = true;
@@ -154,38 +188,61 @@ class _HomeScreenState extends State<HomeScreen> {
     });
 
     try {
-      // DatabaseService writes to the device first and queues cloud sync.
-      await DatabaseService.saveOTDay(
-        _currentYear,
-        _currentMonth + 1,
-        day,
-        hours,
-      );
+      // DatabaseService must durably save both the local value and sync queue
+      // before the UI reports a successful save.
+      await DatabaseService.saveOTDay(year, month, day, hours);
       if (!mounted) return;
-      setState(() => _saving = false);
-      await ExtraTools.publishWidget(_currentYear, _currentMonth + 1, _otData);
+      final snapshot = Map<int, double>.from(_otData);
+      await ExtraTools.publishWidget(year, month, snapshot);
       if (!mounted) return;
       _showToast(
         'ডিভাইসে সেভ হয়েছে — ${DatabaseService.syncStatusLabel}',
       );
     } catch (error) {
-      if (!mounted) return;
-      setState(() => _saving = false);
-      _showToast('লোকাল সেভে সমস্যা হয়েছে: $error', error: true);
+      if (mounted && year == _currentYear && month == _currentMonth + 1) {
+        setState(() {
+          if (previousHours == null || previousHours <= 0) {
+            _otData.remove(day);
+          } else {
+            _otData[day] = previousHours;
+          }
+          if (controller != null && identical(_controllers[day], controller)) {
+            controller.text = previousHours != null && previousHours > 0
+                ? OtAnalytics.formatHours(previousHours)
+                : '';
+          }
+        });
+        _showToast('লোকাল সেভ ব্যর্থ — আগের মান ফিরিয়ে আনা হয়েছে: $error', error: true);
+      }
+    } finally {
+      _savingDays.remove(day);
+      if (mounted) setState(() => _saving = _savingDays.isNotEmpty);
     }
   }
 
   void _commitDay(int day) {
     if (!_dirtyDays.remove(day)) return;
     final controller = _controllers[day];
+    final previousHours = _previousValues.remove(day);
     final raw = controller?.text.trim() ?? '';
     final value = raw.isEmpty ? 0.0 : double.tryParse(raw);
     if (value == null || !ExtraTools.validHours(value)) {
-      if (controller != null) controller.text = (_otData[day] ?? 0) > 0 ? OtAnalytics.formatHours(_otData[day]!) : '';
+      setState(() {
+        if (previousHours == null || previousHours <= 0) {
+          _otData.remove(day);
+        } else {
+          _otData[day] = previousHours;
+        }
+        if (controller != null) {
+          controller.text = previousHours != null && previousHours > 0
+              ? OtAnalytics.formatHours(previousHours)
+              : '';
+        }
+      });
       _showToast('০ থেকে ২৪ ঘণ্টার মধ্যে সঠিক সংখ্যা লিখুন।', error: true);
       return;
     }
-    _saveDay(day, value);
+    unawaited(_saveDay(day, value, previousHours));
     FocusScope.of(context).unfocus();
   }
 
@@ -246,15 +303,24 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
 
-    if (confirmed != true) return;
+    if (confirmed != true || !mounted || _saving || _loading) return;
 
-    await DatabaseService.resetMonth(_currentYear, _currentMonth + 1);
-    _clearControllers();
-    if (!mounted) return;
-    setState(() => _otData = <int, double>{});
-    _initControllers();
-    await ExtraTools.publishWidget(_currentYear, _currentMonth + 1, _otData);
-    if (mounted) _showToast('এই মাসের OT রিসেট হয়েছে');
+    final year = _currentYear;
+    final month = _currentMonth + 1;
+    setState(() => _saving = true);
+    try {
+      await DatabaseService.resetMonth(year, month);
+      if (!mounted || year != _currentYear || month != _currentMonth + 1) return;
+      _clearControllers();
+      setState(() => _otData = <int, double>{});
+      _initControllers();
+      await ExtraTools.publishWidget(year, month, <int, double>{});
+      if (mounted) _showToast('এই মাসের OT রিসেট হয়েছে');
+    } catch (error) {
+      if (mounted) _showToast('মাস রিসেট ব্যর্থ — আগের তথ্য রাখা হয়েছে: $error', error: true);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   @override
@@ -1026,6 +1092,9 @@ class _HomeScreenState extends State<HomeScreen> {
             width: 82,
             child: TextField(
               controller: controller,
+              // Prevent a second edit from being dropped while the current
+              // value is being persisted or the month is being reset.
+              enabled: !_saving && !_loading && !_savingDays.contains(day),
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
               ),
@@ -1060,6 +1129,9 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
               onChanged: (value) {
+                if (!_dirtyDays.contains(day)) {
+                  _previousValues[day] = _otData[day];
+                }
                 _dirtyDays.add(day);
                 final parsed = double.tryParse(value.trim()) ?? 0;
                 setState(() {

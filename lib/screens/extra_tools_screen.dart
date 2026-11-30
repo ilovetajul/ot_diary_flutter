@@ -132,16 +132,89 @@ class _ExtraToolsScreenState extends State<ExtraToolsScreen> {
     final decoded = jsonDecode(raw);
     if (decoded is! Map<String, dynamic>) throw const FormatException('Invalid JSON backup');
     final data = ExtraTools.validatedBackup(decoded, ExtraTools.account);
-    final count = data.values.fold<int>(0, (s, m) => s + m.length);
+    final otCount = data.values.fold<int>(0, (sum, month) => sum + month.length);
+    final profile = decoded['profile'] is Map ? decoded['profile'] as Map : const {};
+    final profileCount = ['name', 'idNo', 'basic', 'allowance', 'rate', 'email']
+        .where((field) => profile.containsKey(field)).length;
+    final targetCount = decoded['targets'] is Map ? (decoded['targets'] as Map).length : 0;
+    final holidayCount = decoded['holidays'] is List
+        ? ExtraTools.uniqueValidHolidayDates(decoded['holidays'] as List).length
+        : 0;
+    final selected = <String>{'profile', 'targets', 'holidays', 'ot'};
     if (!mounted) return;
-    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(title: const Text('নিরাপদ Restore'),
-      content: Text('$count টি OT এন্ট্রি পাওয়া গেছে। কেবল অনুপস্থিত তারিখ যোগ হবে, বর্তমান OT ও প্রোফাইল বদলাবে না। ইন্টারনেট ও সম্পূর্ণ Sync প্রয়োজন।'),
-      actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('বাতিল')), FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Restore'))]));
-    if (ok != true) return;
-    final restored = await ExtraTools.restoreMissing(decoded);
+    final options = await showDialog<Set<String>>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, updateDialog) => AlertDialog(
+          title: const Text('Restore Preview'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Backup-এ পাওয়া গেছে: Profile $profileCount fields, $targetCount targets, $holidayCount holidays, $otCount OT records.'),
+                const SizedBox(height: 8),
+                const Text('নির্বাচিত অংশগুলো Restore হবে। বর্তমান Profile/Target/OT value overwrite করা হবে না; শুধু missing field/record যোগ হবে। Cloud-এ থাকা Holiday deletion tombstone পুনরায় চালু করা হবে না। Offline হলে safe operation queue-তে থাকবে।'),
+                const SizedBox(height: 12),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text('Profile — $profileCount fields'),
+                  value: selected.contains('profile'),
+                  onChanged: (value) => updateDialog(() {
+                    value == true ? selected.add('profile') : selected.remove('profile');
+                  }),
+                ),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text('Monthly Targets — $targetCount'),
+                  value: selected.contains('targets'),
+                  onChanged: (value) => updateDialog(() {
+                    value == true ? selected.add('targets') : selected.remove('targets');
+                  }),
+                ),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text('Holidays — $holidayCount'),
+                  value: selected.contains('holidays'),
+                  onChanged: (value) => updateDialog(() {
+                    value == true ? selected.add('holidays') : selected.remove('holidays');
+                  }),
+                ),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text('OT Records — $otCount'),
+                  value: selected.contains('ot'),
+                  onChanged: (value) => updateDialog(() {
+                    value == true ? selected.add('ot') : selected.remove('ot');
+                  }),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('বাতিল')),
+            FilledButton(
+              onPressed: selected.isEmpty ? null : () => Navigator.pop(ctx, Set<String>.from(selected)),
+              child: const Text('Restore Selected'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (options == null || options.isEmpty) return;
+    final result = await ExtraTools.restoreMissing(
+      decoded,
+      restoreProfile: options.contains('profile'),
+      restoreTargets: options.contains('targets'),
+      restoreHolidays: options.contains('holidays'),
+      restoreOt: options.contains('ot'),
+    );
     _annual = null;
     await _load();
-    _message('$restored টি অনুপস্থিত OT যোগ হয়েছে।');
+    final syncMessage = result.pendingSync
+        ? 'Cloud Sync pending — Internet ফিরলে Sync হবে।'
+        : 'Cloud Sync complete.';
+    _message('Restore Summary: OT ${result.otRecords}, Targets ${result.targets}, Holidays ${result.holidays}, Profile fields ${result.profileFields}. $syncMessage');
   });
   Future<void> _yearly() async => _run(() async {
     final value = await ExtraTools.snapshot();
