@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../app_theme.dart';
 import '../models/user_profile.dart';
 import '../services/database_service.dart';
+import '../utils/profile_input_validator.dart';
 import 'home_screen.dart';
 
 class AuthScreen extends StatefulWidget {
@@ -68,6 +69,7 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
   }
 
   Future<void> _login() async {
+    if (_loading) return;
     if (_loginEmail.text.isEmpty || _loginPass.text.isEmpty) {
       setState(() => _err = 'ইমেইল ও পাসওয়ার্ড দিন');
       return;
@@ -102,6 +104,7 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
   }
 
   Future<void> _register() async {
+    if (_loading) return;
     if (_regName.text.isEmpty ||
         _regEmail.text.isEmpty ||
         _regPass.text.isEmpty) {
@@ -112,6 +115,18 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
       setState(() => _err = 'পাসওয়ার্ড কমপক্ষে ৬ অক্ষর');
       return;
     }
+    final email = _regEmail.text.trim();
+    if (!email.contains('@') || email.startsWith('@') || email.endsWith('@')) {
+      setState(() => _err = 'সঠিক ইমেইল ঠিকানা দিন');
+      return;
+    }
+    final basic = ProfileInputValidator.parseNonNegativeFinite(_regBasic.text);
+    final allowance = ProfileInputValidator.parseNonNegativeFinite(_regAllow.text);
+    final rate = ProfileInputValidator.parseNonNegativeFinite(_regRate.text);
+    if (basic == null || allowance == null || rate == null) {
+      setState(() => _err = 'Basic Salary, Allowance ও OT Rate-এ বৈধ শূন্য বা ধনাত্মক সংখ্যা দিন');
+      return;
+    }
 
     setState(() {
       _loading = true;
@@ -120,17 +135,17 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
 
     try {
       await FirebaseAuth.instance.createUserWithEmailAndPassword(
-        email: _regEmail.text.trim(),
+        email: email,
         password: _regPass.text,
       );
 
       final profile = UserProfile(
         name: _regName.text.trim(),
         idNo: _regId.text.trim(),
-        basic: double.tryParse(_regBasic.text) ?? 0,
-        allowance: double.tryParse(_regAllow.text) ?? 0,
-        rate: double.tryParse(_regRate.text) ?? 0,
-        email: _regEmail.text.trim(),
+        basic: basic,
+        allowance: allowance,
+        rate: rate,
+        email: email,
       );
 
       await DatabaseService.saveProfile(profile);
@@ -141,11 +156,18 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
         MaterialPageRoute(builder: (_) => HomeScreen(profile: profile)),
       );
     } on FirebaseAuthException catch (error) {
-      setState(() {
-        _err = error.code == 'email-already-in-use'
-            ? 'এই ইমেইল আগেই ব্যবহৃত'
-            : error.message ?? 'সমস্যা হয়েছে';
-      });
+      if (mounted) {
+        setState(() {
+          _err = error.code == 'email-already-in-use'
+              ? 'এই ইমেইল আগেই ব্যবহৃত'
+              : error.message ?? 'সমস্যা হয়েছে';
+        });
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() => _err =
+            'অ্যাকাউন্ট তৈরি হতে পারে, কিন্তু প্রোফাইল সেভ নিশ্চিত হয়নি। একই ইমেইল দিয়ে লগইন করে প্রোফাইল পুনরুদ্ধার/সেভ চেষ্টা করুন।');
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
