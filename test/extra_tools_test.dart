@@ -20,14 +20,16 @@ void main() {
     expect(ExtraTools.validHolidayDate('2026_13_01'), isFalse);
     expect(ExtraTools.validHolidayDate('2026_04_31'), isFalse);
     expect(ExtraTools.validHolidayDate('2026_11_00'), isFalse);
-    final backup = <String, dynamic>{
-      'format': 'ot-diary-backup-v1',
-      'uid': 'user1',
-      'ot': <String, dynamic>{},
-      'holidays': ['2026_11_30', '2026_11_30'],
-    };
-    expect(() => ExtraTools.validatedBackup(backup, 'user1'), returnsNormally);
-    expect((backup['holidays'] as List).toSet(), {'2026_11_30'});
+    expect(
+      ExtraTools.uniqueValidHolidayDates([
+        '2026_11_30',
+        '2026_11_30',
+        '2024_02_29',
+        '2025_02_29',
+        '2026_04_31',
+      ]),
+      ['2024_02_29', '2026_11_30'],
+    );
   });
   test('rejects foreign or malformed backups before restore', () {
     final good = <String, dynamic>{'format': 'ot-diary-backup-v1', 'uid': 'user1', 'ot': {'2026_11': {'1': 3.5}}};
