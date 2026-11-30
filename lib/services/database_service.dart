@@ -474,6 +474,7 @@ class DatabaseService {
         'value': cloudProfileMap,
       };
       _queueRevision++;
+      if (!_connected) _syncStatus = 'waiting_to_sync';
     }, userId: userId);
     if (_connected && _auth.currentUser?.uid == userId) {
       unawaited(syncPendingWrites());
@@ -592,6 +593,7 @@ class DatabaseService {
         'value': hours > 0 ? hours : null,
       };
       _queueRevision++;
+      if (!_connected) _syncStatus = 'waiting_to_sync';
     }, userId: operationUid);
     if (_connected && _auth.currentUser?.uid == operationUid) {
       unawaited(syncPendingWrites());
@@ -642,7 +644,11 @@ class DatabaseService {
     final queueSaved = await prefs.setString(_pendingPhotoKey(userId), destination.path);
     if (!pathSaved || !queueSaved) throw StateError('Could not persist profile photo queue');
     _queueRevision++;
-    if (_connected && _auth.currentUser?.uid == userId) unawaited(syncPendingWrites());
+    if (_connected && _auth.currentUser?.uid == userId) {
+      unawaited(syncPendingWrites());
+    } else {
+      _syncStatus = 'waiting_to_sync';
+    }
     return destination.path;
   }
 
