@@ -12,6 +12,23 @@ import '../models/user_profile.dart';
 import '../utils/ot_entry_validator.dart';
 import '../utils/profile_photo_validator.dart';
 
+class CloudSettingReadResult {
+  const CloudSettingReadResult({
+    required this.readable,
+    required this.exists,
+    this.value,
+  });
+
+  const CloudSettingReadResult.unavailable()
+      : readable = false,
+        exists = false,
+        value = null;
+
+  final bool readable;
+  final bool exists;
+  final Object? value;
+}
+
 /// Local-first data access.
 ///
 /// Existing cloud paths are intentionally preserved:
@@ -349,6 +366,11 @@ class DatabaseService {
             await reference.update(values).timeout(const Duration(seconds: 12));
           } else if (item['operation'] == 'set') {
             await reference.set(item['value']).timeout(const Duration(seconds: 12));
+          } else if (item['operation'] == 'setIfAbsent') {
+            await reference.runTransaction((currentData) {
+              if (currentData != null) return Transaction.abort();
+              return Transaction.success(item['value']);
+            }, applyLocally: false).timeout(const Duration(seconds: 12));
           } else {
             throw StateError('Unknown pending operation');
           }
@@ -506,7 +528,7 @@ class DatabaseService {
       if (_auth.currentUser?.uid != userId) throw StateError('Account changed');
       if (!onlyIfAbsent || !queue.containsKey(path)) {
         queue[path] = <String, dynamic>{
-          'operation': remove ? 'remove' : 'set',
+          'operation': onlyIfAbsent ? 'setIfAbsent' : (remove ? 'remove' : 'set'),
           'value': remove ? null : value,
         };
         _queueRevision++;
@@ -519,20 +541,36 @@ class DatabaseService {
     }
   }
 
-  /// Returns null when offline, pending locally, missing in cloud, or unreadable.
-  /// Callers retain their local cache in those cases.
-  static Future<Object?> readCloudSetting(String path) async {
+  /// Distinguishes a successful cloud read of a missing value from an
+  /// unavailable read. Callers must not treat a network failure as absence.
+  static Future<CloudSettingReadResult> readCloudSettingResult(String path) async {
     final userId = _auth.currentUser?.uid;
     if (userId == null || !_connected ||
-        !path.startsWith('users/$userId/settings/')) return null;
-    if (await _hasPendingPrefix(path, userId: userId)) return null;
+        !path.startsWith('users/$userId/settings/')) {
+      return const CloudSettingReadResult.unavailable();
+    }
+    if (await _hasPendingPrefix(path, userId: userId)) {
+      return const CloudSettingReadResult.unavailable();
+    }
     try {
       final snapshot = await _db.ref(path).get().timeout(const Duration(seconds: 8));
-      if (_auth.currentUser?.uid != userId || !snapshot.exists) return null;
-      return snapshot.value;
+      if (_auth.currentUser?.uid != userId) {
+        return const CloudSettingReadResult.unavailable();
+      }
+      return CloudSettingReadResult(
+        readable: true,
+        exists: snapshot.exists,
+        value: snapshot.value,
+      );
     } catch (_) {
-      return null;
+      return const CloudSettingReadResult.unavailable();
     }
+  }
+
+  /// Backward-compatible nullable wrapper for existing callers.
+  static Future<Object?> readCloudSetting(String path) async {
+    final result = await readCloudSettingResult(path);
+    return result.readable && result.exists ? result.value : null;
   }
 
   static Future<bool> hasPendingChanges() async {
