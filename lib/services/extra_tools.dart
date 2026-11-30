@@ -477,6 +477,22 @@ class ExtraTools {
             ..._safeProfile(item['value'] as Map),
           };
         }
+        final profileFieldPrefix = 'users/$uid/profile/';
+        if (path.startsWith(profileFieldPrefix)) {
+          final field = path.substring(profileFieldPrefix.length);
+          if (!['name', 'idNo', 'basic', 'allowance', 'rate', 'email'].contains(field)) {
+            throw const FormatException('Pending profile field is not supported');
+          }
+          if (operation == 'remove') {
+            profile?.remove(field);
+          } else {
+            profile = <String, dynamic>{
+              ...?profile,
+              field: item['value'],
+            };
+          }
+          continue;
+        }
         final targetPathPrefix = 'users/$uid/settings/monthlyTargets/';
         if (path.startsWith(targetPathPrefix)) {
           final month = path.substring(targetPathPrefix.length);
@@ -673,6 +689,30 @@ class ExtraTools {
           for (final key in value.keys) {
             if (RegExp(r'(password|token|secret|credential|auth)', caseSensitive: false).hasMatch('$key')) {
               throw const FormatException('Pending profile contains a sensitive field');
+            }
+          }
+          continue;
+        }
+
+        final profileFieldPrefix = 'users/$uid/profile/';
+        if (path.startsWith(profileFieldPrefix)) {
+          final field = path.substring(profileFieldPrefix.length);
+          if (!['name', 'idNo', 'basic', 'allowance', 'rate', 'email'].contains(field) ||
+              !['set', 'setIfAbsent', 'remove'].contains(operation)) {
+            throw const FormatException('Invalid pending profile field operation');
+          }
+          if (operation != 'remove') {
+            if (['name', 'idNo', 'email'].contains(field)) {
+              final text = value?.toString().trim() ?? '';
+              if (text.isEmpty || text.length > (field == 'email' ? 254 : 100)) {
+                throw const FormatException('Invalid pending profile text field');
+              }
+            } else {
+              final number = double.tryParse('$value');
+              if (number == null || !number.isFinite || number < 0 ||
+                  number > (field == 'rate' ? 1000000 : 100000000)) {
+                throw const FormatException('Invalid pending profile numeric field');
+              }
             }
           }
           continue;
