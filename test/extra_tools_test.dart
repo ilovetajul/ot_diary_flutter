@@ -101,6 +101,21 @@ void main() {
       isFalse,
     );
   });
+  test('backup accepts UID-owned set-if-absent profile field restore', () {
+    final backup = <String, dynamic>{
+      'format': 'ot-diary-backup-v1',
+      'uid': 'user1',
+      'ot': <String, dynamic>{},
+      'pendingOperations': [
+        {
+          'path': 'users/user1/profile/rate',
+          'operation': 'setIfAbsent',
+          'value': 60,
+        },
+      ],
+    };
+    expect(() => ExtraTools.validatedBackup(backup, 'user1'), returnsNormally);
+  });
   test('backup rejects pending operation metadata from another UID', () {
     final backup = <String, dynamic>{
       'format': 'ot-diary-backup-v1',
