@@ -24,3 +24,15 @@ Both artifact ZIPs were downloaded and extracted; each APK is structurally reada
 **Important:** The release-mode APK uses the debug signing configuration. It is not a production-signed release. The APK files' signatures/certificate were not independently checked with Android `apksigner`; CI reports the configured signing limitation.
 
 Artifacts expire on 2026-12-12. Download them from the Run #37 page before expiry.
+
+## 2.2.2+5 CI artifacts
+
+Main Build Run #134 (PASS):
+- Debug APK: [Download artifact](https://github.com/ilovetajul/ot_diary_flutter/actions/runs/46368244366/artifacts/15353302901) — 98,149,606 bytes.
+- Release-mode debug-signed APK: [Download artifact](https://github.com/ilovetajul/ot_diary_flutter/actions/runs/46368244366/artifacts/15353467714) — 35,548,724 bytes.
+
+Feature Stability Run #75 (PASS):
+- Debug APK: [Download artifact](https://github.com/ilovetajul/ot_diary_flutter/actions/runs/46368244363/artifacts/15352998561).
+- Release-mode debug-signed APK: [Download artifact](https://github.com/ilovetajul/ot_diary_flutter/actions/runs/46368244363/artifacts/15353104012).
+
+Artifacts expire 2026-12-14. These are test artifacts; do not uninstall the existing app before backing up data. Signing certificate compatibility was not verified.

@@ -20,6 +20,80 @@ void main() {
     expect(() => ExtraTools.validatedBackup({...good, 'ot': {'2026_02': {'30': 3}}}, 'user1'), throwsFormatException);
     expect(() => ExtraTools.validatedBackup({...good, 'ot': {'2026_11': {'1': -5}}}, 'user1'), throwsFormatException);
   });
+  test('backup completeness requires a valid cloud profile and OT shape', () {
+    final profile = <String, dynamic>{
+      'name': 'Test User',
+      'email': 'test@example.com',
+      'basic': 12000,
+      'allowance': 1000,
+      'rate': 60,
+    };
+    expect(ExtraTools.isCompleteCloudSnapshot(null), isFalse);
+    expect(ExtraTools.isCompleteCloudSnapshot(<String, dynamic>{}), isFalse);
+    expect(ExtraTools.isCompleteCloudSnapshot({'profile': profile}), isTrue);
+    expect(
+      ExtraTools.isCompleteCloudSnapshot({
+        'profile': profile,
+        'ot': {'2024_02': {'29': 3.5}},
+      }),
+      isTrue,
+    );
+    expect(
+      ExtraTools.isCompleteCloudSnapshot({
+        'profile': profile,
+        'ot': {'2024_02': {'30': 3.5}},
+      }),
+      isFalse,
+    );
+    expect(
+      ExtraTools.isCompleteCloudSnapshot({
+        'profile': {...profile, 'rate': double.nan},
+        'ot': <String, dynamic>{},
+      }),
+      isFalse,
+    );
+  });
+  test('cloud completeness checks target and holiday settings', () {
+    final profile = <String, dynamic>{
+      'name': 'Test User',
+      'email': 'test@example.com',
+      'basic': 12000,
+      'allowance': 1000,
+      'rate': 60,
+    };
+    expect(
+      ExtraTools.isCompleteCloudSnapshot({
+        'profile': profile,
+        'ot': <String, dynamic>{},
+        'settings': {
+          'monthlyTargets': {'2026_11': 120},
+          'holidays': {
+            '2026_11': {'2026_11_30': true},
+          },
+        },
+      }),
+      isTrue,
+    );
+    expect(
+      ExtraTools.isCompleteCloudSnapshot({
+        'profile': profile,
+        'ot': <String, dynamic>{},
+        'settings': {'monthlyTargets': {'2026_11': double.nan}},
+      }),
+      isFalse,
+    );
+  });
+  test('backup rejects pending operation metadata from another UID', () {
+    final backup = <String, dynamic>{
+      'format': 'ot-diary-backup-v1',
+      'uid': 'user1',
+      'ot': <String, dynamic>{},
+      'pendingOperations': [
+        {'path': 'users/user2/ot/2026_11/1', 'operation': 'set', 'value': 2},
+      ],
+    };
+    expect(() => ExtraTools.validatedBackup(backup, 'user1'), throwsFormatException);
+  });
   test('CSV covers the entire month and calculates estimated OT', () {
     final csv = ExtraTools.csv(2026, 11, {1: 3.5}, 60);
     expect(csv.startsWith('\uFEFFDate,OT Hours,Estimated OT BDT'), isTrue);

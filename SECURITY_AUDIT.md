@@ -31,3 +31,18 @@
 - Complete account-switch, offline queue, restore and device regression tests.
 
 **Security gate: NO-GO until the above is verified.**
+
+## 2.2.2 final stability security update
+
+- Application ID and Firebase project/path identity preserved.
+- Registration recovery draft stores profile fields only; password is never stored in the draft.
+- Backup profile fields matching password/token/secret/credential/auth are filtered.
+- Pending operation backup metadata is UID/path checked during restore validation.
+- Target/Holiday queue paths are generated under the current user's `users/{uid}/settings/` node.
+- Profile photo is signature-checked and limited to <5 MiB before queue/upload.
+- Main/Feature workflows use `contents: read` and checkout with `persist-credentials: false`; no ZIP auto-apply or source auto-push.
+- Main branch tree was verified identical to its pre-accidental-commit tree after an unintended file was immediately removed; history retains the add/remove commits but there is no net file-tree change.
+
+**NOT DEPLOYED / NOT VERIFIED:** Firebase Realtime Database and Storage Rules were not deployed to the live project and Emulator Rules tests were not executed. No live Firebase test data was written.
+
+**BLOCKED:** Production keystore/certificate matching is not available. APKs are debug-signed test artifacts, not production releases.

@@ -656,7 +656,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             FutureBuilder<bool>(
               future: DatabaseService.hasPendingChanges(),
               builder: (context, snapshot) {
-                final pending = snapshot.data ?? false;
+                final pending = snapshot.hasError || snapshot.data != false;
                 return ListTile(
                   leading: Icon(
                     pending
@@ -666,9 +666,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                   title: const Text('Sync অবস্থা'),
                   subtitle: Text(
-                    pending
-                        ? 'কিছু তথ্য Sync হওয়ার অপেক্ষায় আছে'
-                        : 'কোনো Pending Sync নেই',
+                    snapshot.hasError
+                        ? 'Sync Failed — Pending Queue পড়তে সমস্যা: ${snapshot.error}'
+                        : DatabaseService.syncStatusLabel,
                     style: TextStyle(
                       color: AppColors.muted,
                       fontSize: 11,
@@ -677,7 +677,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   trailing: IconButton(
                     tooltip: 'এখন Sync চেষ্টা করুন',
                     onPressed: () async {
-                      await DatabaseService.syncPendingWrites();
+                      await DatabaseService.syncPendingWrites(force: true);
                       if (!mounted) return;
                       setState(() {});
                     },
@@ -707,7 +707,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const SizedBox(height: 28),
           Center(
             child: Text(
-              'OT Diary · Version 2.2.1',
+              'OT Diary · Version 2.2.2',
               style: TextStyle(
                 color: AppColors.muted,
                 fontSize: 11,

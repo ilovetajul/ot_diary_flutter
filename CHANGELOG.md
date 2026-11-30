@@ -10,3 +10,15 @@
 - Run #37 passed Flutter Analyze, unit/widget tests, Android embedding checks, Debug APK build/upload and release-mode APK build/upload.
 - APK artifacts were uploaded; release-mode APK is debug-signed.
 - Physical-device tests, live Firebase Rules verification and production signing remain pending.
+
+## 2.2.2+5 — Final stability patch
+
+- Hardened registration input validation and UID-bound profile recovery.
+- Added profile-photo signature/size validation.
+- Improved backup completeness checks and pending-operation preservation.
+- Added bounded offline sync retry and explicit sync status.
+- Added additive cloud sync for monthly targets and holidays.
+- Aligned Main Build Workflow with Stability CI and uploaded Debug/debug-signed Release-mode APKs.
+- Verified on CI Runs #75 and #134 (both PASS).
+
+**Release note:** Production signing, Live Firebase Rules and real-device validation remain blocked/not tested. Release-mode APK is debug-signed.

@@ -41,28 +41,156 @@ class ExtraTools {
     }
     return result;
   }
+  static String _targetCloudPath(String uid, int year, int month) =>
+      'users/$uid/settings/monthlyTargets/${monthKey(year, month)}';
+
+  static String _holidayCloudPath(String uid, int year, int month, int day) =>
+      'users/$uid/settings/holidays/${monthKey(year, month)}/${dateKey(year, month, day)}';
+
   static Future<double> target(int year, int month) async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getDouble('ot_target_${account}_${monthKey(year, month)}') ?? 120;
-  }
-  static Future<void> setTarget(int year, int month, double hours) async {
-    if (!hours.isFinite || hours <= 0 || hours > 744) throw ArgumentError('Invalid target');
+    if (year < 1900 || year > 2100 || month < 1 || month > 12) {
+      throw ArgumentError('Invalid target month');
+    }
     final uid = account;
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setDouble('ot_target_${uid}_${monthKey(year, month)}', hours);
+    final key = 'ot_target_${uid}_${monthKey(year, month)}';
+    final cloud = await DatabaseService.readCloudSetting(_targetCloudPath(uid, year, month));
+    final cloudValue = double.tryParse('$cloud');
+    if (cloudValue != null && cloudValue.isFinite && cloudValue > 0 && cloudValue <= 744) {
+      await prefs.setDouble(key, cloudValue);
+      return cloudValue;
+    }
+    if (prefs.containsKey(key)) {
+      final local = prefs.getDouble(key);
+      if (local != null && local.isFinite && local > 0 && local <= 744) {
+        await DatabaseService.queueUserSetting(
+          _targetCloudPath(uid, year, month),
+          value: local,
+          onlyIfAbsent: true,
+        );
+        return local;
+      }
+    }
+    return 120;
   }
+
+  static Future<void> setTarget(int year, int month, double hours) async {
+    if (year < 1900 || year > 2100 || month < 1 || month > 12 ||
+        !hours.isFinite || hours <= 0 || hours > 744) {
+      throw ArgumentError('Invalid target');
+    }
+    final uid = account;
+    final prefs = await SharedPreferences.getInstance();
+    final key = 'ot_target_${uid}_${monthKey(year, month)}';
+    final hadValue = prefs.containsKey(key);
+    final oldValue = prefs.getDouble(key);
+    final saved = await prefs.setDouble(key, hours);
+    if (!saved) throw StateError('Could not save local monthly target');
+    try {
+      await DatabaseService.queueUserSetting(
+        _targetCloudPath(uid, year, month),
+        value: hours,
+      );
+    } catch (_) {
+      if (hadValue && oldValue != null) {
+        await prefs.setDouble(key, oldValue);
+      } else {
+        await prefs.remove(key);
+      }
+      rethrow;
+    }
+  }
+
   static Future<Set<String>> holidays() async {
     final uid = account;
     final prefs = await SharedPreferences.getInstance();
-    return (prefs.getStringList('ot_holidays_$uid') ?? []).toSet();
+    final local = (prefs.getStringList('ot_holidays_$uid') ?? <String>[]).toSet();
+    final cloud = await DatabaseService.readCloudSetting(
+      'users/$uid/settings/holidays',
+    );
+    if (cloud is Map) {
+      final cloudDates = <String>{};
+      for (final monthEntry in cloud.entries) {
+        final month = '${monthEntry.key}';
+        if (!validMonth(month) || monthEntry.value is! Map) continue;
+        for (final dateEntry in (monthEntry.value as Map).entries) {
+          final date = '${dateEntry.key}';
+          final parts = date.split('_');
+          if (dateEntry.value == true &&
+              parts.length == 3 &&
+              date == '${month}_${parts[2]}' &&
+              int.tryParse(parts[2]) != null &&
+              OtEntryValidator.isValidDate(
+                int.parse(parts[0]),
+                int.parse(parts[1]),
+                int.parse(parts[2]),
+              )) {
+            cloudDates.add(date);
+          }
+        }
+      }
+      // Merge previously local holidays without deleting existing cloud dates.
+      for (final date in local) {
+        final parts = date.split('_');
+        if (parts.length != 3) continue;
+        final year = int.tryParse(parts[0]);
+        final month = int.tryParse(parts[1]);
+        final day = int.tryParse(parts[2]);
+        if (year == null || month == null || day == null ||
+            !OtEntryValidator.isValidDate(year, month, day)) continue;
+        if (cloudDates.add(date)) {
+          await DatabaseService.queueUserSetting(
+            'users/$uid/settings/holidays/${parts[0]}_${parts[1]}/$date',
+            value: true,
+            onlyIfAbsent: true,
+          );
+        }
+      }
+      await prefs.setStringList('ot_holidays_$uid', cloudDates.toList());
+      return cloudDates;
+    }
+    // First-run migration is idempotent; never overwrite a queued local edit.
+    for (final date in local) {
+      final parts = date.split('_');
+      if (parts.length != 3) continue;
+      final year = int.tryParse(parts[0]);
+      final month = int.tryParse(parts[1]);
+      final day = int.tryParse(parts[2]);
+      if (year == null || month == null || day == null ||
+          !OtEntryValidator.isValidDate(year, month, day)) continue;
+      await DatabaseService.queueUserSetting(
+        'users/$uid/settings/holidays/${parts[0]}_${parts[1]}/$date',
+        value: true,
+        onlyIfAbsent: true,
+      );
+    }
+    return local;
   }
+
   static Future<void> toggleHoliday(int year, int month, int day) async {
+    if (!OtEntryValidator.isValidDate(year, month, day)) {
+      throw ArgumentError('Invalid holiday date');
+    }
     final uid = account;
     final prefs = await SharedPreferences.getInstance();
-    final values = (prefs.getStringList('ot_holidays_$uid') ?? []).toSet();
-    final key = dateKey(year, month, day);
-    if (!values.add(key)) values.remove(key);
-    await prefs.setStringList('ot_holidays_$uid', values.toList());
+    final key = 'ot_holidays_$uid';
+    final oldValues = (prefs.getStringList(key) ?? <String>[]).toSet();
+    final values = Set<String>.from(oldValues);
+    final date = dateKey(year, month, day);
+    final remove = !values.add(date);
+    if (remove) values.remove(date);
+    final saved = await prefs.setStringList(key, values.toList());
+    if (!saved) throw StateError('Could not save local holiday');
+    try {
+      await DatabaseService.queueUserSetting(
+        _holidayCloudPath(uid, year, month, day),
+        value: true,
+        remove: remove,
+      );
+    } catch (_) {
+      await prefs.setStringList(key, oldValues.toList());
+      rethrow;
+    }
   }
   static Future<bool> publishWidget(int year, int month, Map<int, double> data) async {
     final now = DateTime.now();
@@ -88,17 +216,108 @@ class ExtraTools {
 
   // Full online snapshot when the server is reachable; otherwise explicitly partial.
   // Apply durable local pending operations, including deletes, over that snapshot.
+  /// Validates the cloud user node before marking a backup complete.
+  /// A missing OT node is a valid empty diary; profile and OT must otherwise
+  /// have the expected shape and all present records must be valid.
+  static bool isCompleteCloudSnapshot(Object? raw) {
+    if (raw is! Map) return false;
+    final profile = raw['profile'];
+    if (profile is! Map) return false;
+    final name = profile['name']?.toString().trim() ?? '';
+    final email = profile['email']?.toString().trim() ?? '';
+    if (name.isEmpty || email.isEmpty || !email.contains('@')) return false;
+    for (final field in ['basic', 'allowance', 'rate']) {
+      final value = double.tryParse('${profile[field]}');
+      if (value == null || !value.isFinite || value < 0) return false;
+    }
+
+    final ot = raw['ot'];
+    if (ot != null) {
+      if (ot is! Map) return false;
+      for (final entry in ot.entries) {
+        final month = '${entry.key}';
+        if (!validMonth(month) || (entry.value is! Map && entry.value is! List)) {
+          return false;
+        }
+        final decoded = decodeDays(entry.value, month);
+        final sourceCount = entry.value is Map
+            ? (entry.value as Map).length
+            : (entry.value as List).where((value) => value != null).length;
+        if (decoded.length != sourceCount) return false;
+      }
+    }
+
+    final settings = raw['settings'];
+    if (settings != null) {
+      if (settings is! Map) return false;
+      final monthlyTargets = settings['monthlyTargets'];
+      if (monthlyTargets != null) {
+        if (monthlyTargets is! Map) return false;
+        for (final entry in monthlyTargets.entries) {
+          final month = '${entry.key}';
+          final hours = double.tryParse('${entry.value}');
+          if (!validMonth(month) || hours == null ||
+              !hours.isFinite || hours <= 0 || hours > 744) return false;
+        }
+      }
+      final holidays = settings['holidays'];
+      if (holidays != null) {
+        if (holidays is! Map) return false;
+        for (final monthEntry in holidays.entries) {
+          final month = '${monthEntry.key}';
+          if (!validMonth(month) || monthEntry.value is! Map) return false;
+          for (final dateEntry in (monthEntry.value as Map).entries) {
+            final date = '${dateEntry.key}';
+            final parts = date.split('_');
+            if (parts.length != 3 || dateEntry.value is! bool ||
+                !OtEntryValidator.isValidDate(
+                  int.tryParse(parts[0]) ?? 0,
+                  int.tryParse(parts[1]) ?? 0,
+                  int.tryParse(parts[2]) ?? 0,
+                ) || !date.startsWith('${month}_')) return false;
+          }
+        }
+      }
+    }
+    return true;
+  }
+
+  static Map<String, dynamic> _safeProfile(Map raw) {
+    final profile = Map<String, dynamic>.from(raw);
+    profile.removeWhere(
+      (key, value) => RegExp(
+        r'(password|token|secret|credential|auth)',
+        caseSensitive: false,
+      ).hasMatch(key),
+    );
+    return profile;
+  }
+
+  // Full online snapshot when cloud structure is valid; otherwise explicitly
+  // partial. Local cache and durable pending operations are included as data.
   static Future<Map<String, dynamic>> snapshot() async {
     final uid = account;
     final prefs = await SharedPreferences.getInstance();
     final ot = <String, Map<String, double>>{};
+    final cloudTargets = <String, double>{};
+    final cloudHolidays = <String>{};
     Map<String, dynamic>? profile;
-    var complete = false;
+    var cloudComplete = false;
+    String reason = 'ক্লাউড ডেটা পাওয়া যায়নি; লোকাল ডেটা থেকে আংশিক ব্যাকআপ তৈরি হয়েছে।';
+
     if (DatabaseService.isOnline) {
       try {
-        final value = await FirebaseDatabase.instance.ref('users/$uid').get().timeout(const Duration(seconds: 8));
+        final value = await FirebaseDatabase.instance
+            .ref('users/$uid')
+            .get()
+            .timeout(const Duration(seconds: 8));
         final raw = value.value;
+        if (account != uid) throw StateError('Account changed');
         if (raw is Map) {
+          final cloudProfile = raw['profile'];
+          if (cloudProfile is Map) {
+            profile = _safeProfile(cloudProfile);
+          }
           final months = raw['ot'];
           if (months is Map) {
             for (final entry in months.entries) {
@@ -106,56 +325,198 @@ class ExtraTools {
               if (validMonth(key)) ot[key] = decodeDays(entry.value, key);
             }
           }
-          if (raw['profile'] is Map) profile = Map<String, dynamic>.from(raw['profile'] as Map);
+          final settings = raw['settings'];
+          if (settings is Map) {
+            final monthlyTargets = settings['monthlyTargets'];
+            if (monthlyTargets is Map) {
+              for (final entry in monthlyTargets.entries) {
+                final month = '${entry.key}';
+                final hours = double.tryParse('${entry.value}');
+                if (validMonth(month) && hours != null && hours.isFinite &&
+                    hours > 0 && hours <= 744) cloudTargets[month] = hours;
+              }
+            }
+            final holidayMonths = settings['holidays'];
+            if (holidayMonths is Map) {
+              for (final monthEntry in holidayMonths.entries) {
+                final month = '${monthEntry.key}';
+                if (!validMonth(month) || monthEntry.value is! Map) continue;
+                for (final dateEntry in (monthEntry.value as Map).entries) {
+                  final date = '${dateEntry.key}';
+                  final parts = date.split('_');
+                  if (dateEntry.value == true && parts.length == 3 &&
+                      date.startsWith('${month}_') &&
+                      OtEntryValidator.isValidDate(
+                        int.tryParse(parts[0]) ?? 0,
+                        int.tryParse(parts[1]) ?? 0,
+                        int.tryParse(parts[2]) ?? 0,
+                      )) cloudHolidays.add(date);
+                }
+              }
+            }
+          }
+          cloudComplete = isCompleteCloudSnapshot(raw);
         }
-        complete = true;
-      } catch (_) { /* Offline fallback below. */ }
-    }
-    if (account != uid) throw StateError('Account changed');
-    final prefix = 'ot_${uid}_';
-    if (!complete) {
-      for (final k in prefs.getKeys().where((k) => k.startsWith(prefix))) {
-        final month = k.substring(prefix.length);
-        if (validMonth(month)) {
-          final value = prefs.getString(k);
-          if (value != null) ot[month] = decodeDays(jsonDecode(value), month);
-        }
+        reason = cloudComplete
+            ? 'ক্লাউড Profile ও OT কাঠামো যাচাই হয়েছে।'
+            : 'ক্লাউডে Profile/OT কাঠামো অসম্পূর্ণ বা অবৈধ; লোকাল ডেটা যুক্ত করা হয়েছে।';
+      } catch (error) {
+        if (account != uid) rethrow;
+        reason = 'ক্লাউড পড়তে সমস্যা হয়েছে; লোকাল ডেটা যুক্ত করা হয়েছে।';
       }
-      final cached = prefs.getString('profile_$uid');
-      if (cached != null) profile = Map<String, dynamic>.from(jsonDecode(cached) as Map);
     }
+
+    if (account != uid) throw StateError('Account changed');
+    // Add local months missing from cloud; cloud values remain the base.
+    final prefix = 'ot_${uid}_';
+    for (final key in prefs.getKeys().where((key) => key.startsWith(prefix))) {
+      final month = key.substring(prefix.length);
+      if (!validMonth(month)) continue;
+      final raw = prefs.getString(key);
+      if (raw == null) continue;
+      final decoded = decodeDays(jsonDecode(raw), month);
+      final combined = ot.putIfAbsent(month, () => <String, double>{});
+      for (final entry in decoded.entries) {
+        combined.putIfAbsent(entry.key, () => entry.value);
+      }
+    }
+    if (profile == null) {
+      final cached = prefs.getString('profile_$uid');
+      if (cached != null) {
+        profile = _safeProfile(jsonDecode(cached) as Map);
+      }
+    }
+
+    // Preserve the exact durable queue in the backup, without credentials.
+    // Its operations are also applied to the consolidated OT/profile data.
+    final pendingOperations = <Map<String, dynamic>>[];
     final rawQueue = prefs.getString('ot_pending_sync_$uid');
-    if (rawQueue != null) {
-      final queue = jsonDecode(rawQueue) as Map;
-      final pathPrefix = 'users/$uid/ot/';
-      for (final entry in queue.entries) {
+    if (rawQueue != null && rawQueue.isNotEmpty) {
+      final decodedQueue = jsonDecode(rawQueue);
+      if (decodedQueue is! Map) {
+        throw const FormatException('Pending queue malformed; original queue preserved.');
+      }
+      for (final entry in decodedQueue.entries) {
         final path = '${entry.key}';
-        if (entry.value is! Map) continue;
-        final item = entry.value as Map;
-        if (path == 'users/$uid/profile' && item['operation'] == 'update' && item['value'] is Map) {
-          profile = {...?profile, ...Map<String, dynamic>.from(item['value'] as Map)};
+        if (!path.startsWith('users/$uid/')) {
+          throw const FormatException('Pending queue contains a foreign account path.');
         }
+        if (entry.value is! Map) {
+          throw const FormatException('Pending queue operation malformed.');
+        }
+        final item = Map<String, dynamic>.from(entry.value as Map);
+        final operation = item['operation'];
+        if (!['set', 'update', 'remove'].contains(operation)) {
+          throw const FormatException('Pending queue operation is unknown.');
+        }
+        pendingOperations.add(<String, dynamic>{
+          'path': path,
+          'operation': operation,
+          if (operation != 'remove')
+            'value': path == 'users/$uid/profile' && item['value'] is Map
+                ? _safeProfile(item['value'] as Map)
+                : item['value'],
+        });
+        if (path == 'users/$uid/profile' &&
+            operation == 'update' &&
+            item['value'] is Map) {
+          profile = <String, dynamic>{
+            ...?profile,
+            ..._safeProfile(item['value'] as Map),
+          };
+        }
+        final targetPathPrefix = 'users/$uid/settings/monthlyTargets/';
+        if (path.startsWith(targetPathPrefix)) {
+          final month = path.substring(targetPathPrefix.length);
+          if (!validMonth(month)) continue;
+          if (operation == 'remove') {
+            cloudTargets.remove(month);
+          } else {
+            final hours = double.tryParse('${item['value']}');
+            if (hours == null || !hours.isFinite || hours <= 0 || hours > 744) {
+              throw const FormatException('Pending target value is invalid.');
+            }
+            cloudTargets[month] = hours;
+          }
+          continue;
+        }
+        final holidayPathPrefix = 'users/$uid/settings/holidays/';
+        if (path.startsWith(holidayPathPrefix)) {
+          final parts = path.substring(holidayPathPrefix.length).split('/');
+          if (parts.length != 2 || !validMonth(parts[0])) continue;
+          final date = parts[1];
+          final dateParts = date.split('_');
+          if (dateParts.length != 3 ||
+              !OtEntryValidator.isValidDate(
+                int.tryParse(dateParts[0]) ?? 0,
+                int.tryParse(dateParts[1]) ?? 0,
+                int.tryParse(dateParts[2]) ?? 0,
+              )) throw const FormatException('Pending holiday date is invalid.');
+          if (operation == 'remove') {
+            cloudHolidays.remove(date);
+          } else if (item['value'] == true) {
+            cloudHolidays.add(date);
+          } else {
+            throw const FormatException('Pending holiday value is invalid.');
+          }
+          continue;
+        }
+        final pathPrefix = 'users/$uid/ot/';
         if (!path.startsWith(pathPrefix)) continue;
         final parts = path.substring(pathPrefix.length).split('/');
-        if (!validMonth(parts[0])) continue;
-        if (parts.length == 1 && item['operation'] == 'remove') ot.remove(parts[0]);
-        if (parts.length == 2) {
+        if (parts.isEmpty || !validMonth(parts.first)) continue;
+        if (parts.length == 1 && operation == 'remove') {
+          ot.remove(parts.first);
+        } else if (parts.length == 2) {
           final month = ot.putIfAbsent(parts[0], () => <String, double>{});
-          if (item['operation'] == 'remove') { month.remove(parts[1]); }
-          else { month.addAll(decodeDays({parts[1]: item['value']}, parts[0])); }
+          if (operation == 'remove') {
+            month.remove(parts[1]);
+          } else if (operation == 'set') {
+            final decoded = decodeDays({parts[1]: item['value']}, parts[0]);
+            if (decoded.isEmpty) {
+              throw const FormatException('Pending OT value is invalid.');
+            }
+            month.addAll(decoded);
+          }
         }
       }
     }
-    final targets = <String, double>{};
+
+    final targets = Map<String, double>.from(cloudTargets);
     final targetPrefix = 'ot_target_${uid}_';
-    for (final k in prefs.getKeys().where((k) => k.startsWith(targetPrefix))) {
-      final month = k.substring(targetPrefix.length);
-      final value = prefs.getDouble(k);
-      if (validMonth(month) && value != null && value.isFinite && value > 0 && value <= 744) targets[month] = value;
+    for (final key in prefs.getKeys().where((key) => key.startsWith(targetPrefix))) {
+      final month = key.substring(targetPrefix.length);
+      final value = prefs.getDouble(key);
+      if (validMonth(month) && value != null && value.isFinite && value > 0 && value <= 744) {
+        targets.putIfAbsent(month, () => value);
+      }
     }
-    return {'format': 'ot-diary-backup-v1', 'uid': uid, 'complete': complete,
-      'createdAt': DateTime.now().toIso8601String(), 'profile': profile, 'ot': ot,
-      'targets': targets, 'holidays': prefs.getStringList('ot_holidays_$uid') ?? <String>[]};
+    final holidaysSet = Set<String>.from(cloudHolidays)
+      ..addAll(prefs.getStringList('ot_holidays_$uid') ?? <String>[]);
+    final holidays = holidaysSet.toList();
+    final pendingPhoto = prefs.getString('ot_pending_profile_photo_$uid');
+    final hasPendingPhoto = pendingPhoto != null && pendingPhoto.isNotEmpty;
+    final complete = cloudComplete && !hasPendingPhoto;
+    if (hasPendingPhoto) {
+      reason = 'Profile Photo Upload Pending; ছবির মূল ফাইল JSON-এ নেই, তাই ব্যাকআপ আংশিক।';
+    } else if (!complete && reason.isEmpty) {
+      reason = 'সব প্রয়োজনীয় Cloud Data যাচাই করা যায়নি।';
+    }
+
+    return <String, dynamic>{
+      'format': 'ot-diary-backup-v1',
+      'uid': uid,
+      'complete': complete,
+      'status': complete ? 'COMPLETE' : 'PARTIAL',
+      'reason': complete ? 'ক্লাউড ডেটা ও pending operations যাচাই/একত্র করা হয়েছে।' : reason,
+      'createdAt': DateTime.now().toIso8601String(),
+      'profile': profile,
+      'ot': ot,
+      'targets': targets,
+      'holidays': holidays,
+      'pendingOperations': pendingOperations,
+      'pendingPhotoUpload': hasPendingPhoto,
+    };
   }
   static Map<String, Map<String, double>> validatedBackup(Map<String, dynamic> backup, String uid) {
     if (backup['format'] != 'ot-diary-backup-v1' || backup['uid'] != uid || backup['ot'] is! Map) {
@@ -170,6 +531,23 @@ class ExtraTools {
       final valid = decodeDays(days, entry.key as String);
       if (valid.length != days.length) throw const FormatException('Invalid day or hours');
       result[entry.key as String] = valid;
+    }
+    final pending = backup['pendingOperations'];
+    if (pending != null) {
+      if (pending is! List || pending.length > 10000) {
+        throw const FormatException('Invalid pending operation list');
+      }
+      for (final rawOperation in pending) {
+        if (rawOperation is! Map) {
+          throw const FormatException('Invalid pending operation');
+        }
+        final path = rawOperation['path']?.toString() ?? '';
+        final operation = rawOperation['operation'];
+        if (!path.startsWith('users/$uid/') ||
+            !['set', 'update', 'remove'].contains(operation)) {
+          throw const FormatException('Pending operation UID/path mismatch');
+        }
+      }
     }
     return result;
   }

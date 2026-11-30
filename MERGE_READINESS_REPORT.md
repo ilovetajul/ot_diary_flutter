@@ -18,3 +18,40 @@
 - Complete final code/security audit after device tests.
 
 The existing `main` branch and base feature branches remain unchanged. Do not merge until the blockers pass and the user explicitly authorizes merge.
+
+## 2.2.2 final stability gate
+
+- Stability CI Run #75: PASS
+- Main Build Run #134: PASS
+- Source commit tested: `0301f31abc05b0c92f755034e9c6bf62d5028671`
+- Version: 2.2.2+5
+- Debug and Release-mode artifacts uploaded; Release-mode artifact is debug-signed.
+- Branch: `fix/ot-diary-v2.2.2-final-stability`
+- PR target: `fix/ot-diary-v2.2.1-stability`; no merge performed.
+
+### Production decision: NO-GO
+
+Blocking gates: Live Firebase Rules deployment/verification, Emulator Rules tests, physical-device regression tests, production signing certificate match, old APK update compatibility, full Backup/Restore integrity and multi-device sync tests.
+
+### Provisional ratings (10-point scale)
+
+| Area | Rating | Evidence / limitation |
+|---|---:|---|
+| UI/UX | 7 | Existing UI; no device review in this patch |
+| OT Calculation | 8 | Existing tests plus CI |
+| Offline Reliability | 6 | Queue/retry code; reboot/integration tests pending |
+| Firebase Sync | 5 | UID-scoped paths; Emulator/live verification pending |
+| Backup/Restore | 6 | Shape/queue validation; conflict/partial restore tests pending |
+| Authentication | 7 | Input validation and UID-bound recovery; device tests pending |
+| Profile Photo | 6 | Signature/size validation; actual upload/device tests pending |
+| Notification | 6 | CI only; delivery/reboot NOT TESTED |
+| Widget | 6 | CI only; device refresh NOT TESTED |
+| Firebase Security | 4 | Rules templates only; NOT DEPLOYED / NOT VERIFIED |
+| Performance | 6 | No benchmark |
+| Code Quality | 7 | Analyze PASS |
+| Testing | 6 | Unit/Widget PASS; integration/device tests missing |
+| CI/CD | 8 | Both workflows PASS |
+| Signing | 2 | Debug-signed only |
+| Production Readiness | 3 | NO-GO |
+
+Previous reports did not use this numeric scale, so a numeric before/after comparison cannot be substantiated.

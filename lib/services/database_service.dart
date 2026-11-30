@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/user_profile.dart';
 import '../utils/ot_entry_validator.dart';
+import '../utils/profile_photo_validator.dart';
 
 /// Local-first data access.
 ///
@@ -27,6 +28,23 @@ class DatabaseService {
   static bool _syncing = false;
   static int _queueRevision = 0;
   static Future<void> _queueLock = Future<void>.value();
+  static Timer? _syncRetryTimer;
+  static int _syncRetryAttempt = 0;
+  static String? _syncBlockedUid;
+  static String _syncStatus = 'saved_on_device';
+  static String _syncError = '';
+
+  static String get syncStatusLabel {
+    switch (_syncStatus) {
+      case 'syncing': return 'Syncing — ক্লাউডে পাঠানো হচ্ছে';
+      case 'synced': return 'Synced — ক্লাউডে সেভ হয়েছে';
+      case 'permission_denied': return 'Permission Denied — Firebase Rules/Access পরীক্ষা করুন';
+      case 'sync_failed': return 'Sync Failed — ডেটা ডিভাইসে আছে, পুনরায় চেষ্টা হবে';
+      case 'waiting_to_sync': return 'Waiting to Sync — ইন্টারনেট/Retry অপেক্ষায়';
+      default: return 'Saved on Device — লোকাল ডেটা সংরক্ষিত';
+    }
+  }
+  static String get syncError => _syncError;
 
   static String get uid => _auth.currentUser!.uid;
   static bool get isLoggedIn => _auth.currentUser != null;
@@ -171,12 +189,34 @@ class DatabaseService {
     }, userId: userId);
   }
 
-  static Future<void> syncPendingWrites() async {
+  static Future<void> syncPendingWrites({bool force = false}) async {
     final syncUid = _auth.currentUser?.uid;
-    if (syncUid == null || !_connected || _syncing) return;
+    if (syncUid == null) {
+      _syncStatus = 'saved_on_device';
+      return;
+    }
+    if (force) {
+      if (_syncBlockedUid == syncUid) _syncBlockedUid = null;
+      _syncRetryAttempt = 0;
+      _syncRetryTimer?.cancel();
+      _syncRetryTimer = null;
+    }
+    if (!_connected) {
+      _syncStatus = 'waiting_to_sync';
+      return;
+    }
+    if (_syncBlockedUid == syncUid) {
+      _syncStatus = 'permission_denied';
+      return;
+    }
+    if (_syncing) return;
+
     _syncing = true;
+    _syncStatus = 'syncing';
+    _syncError = '';
     final startingRevision = _queueRevision;
     var failed = false;
+    var permissionDenied = false;
     try {
       final queueSnapshot = await _withQueueLock<Map<String, dynamic>>(
         (queue, prefs) async => Map<String, dynamic>.from(queue),
@@ -185,13 +225,21 @@ class DatabaseService {
       for (final path in queueSnapshot.keys) {
         if (_auth.currentUser?.uid != syncUid) {
           failed = true;
+          _syncError = 'Account changed during sync';
           break;
         }
         if (!path.startsWith('users/$syncUid/')) {
           failed = true;
+          _syncError = 'Queued path is outside the signed-in UID';
           break;
         }
-        final item = Map<String, dynamic>.from(queueSnapshot[path] as Map);
+        final rawItem = queueSnapshot[path];
+        if (rawItem is! Map) {
+          failed = true;
+          _syncError = 'Pending queue operation is malformed';
+          break;
+        }
+        final item = Map<String, dynamic>.from(rawItem);
         try {
           final reference = _db.ref(path);
           if (item['operation'] == 'remove') {
@@ -209,8 +257,14 @@ class DatabaseService {
               latestQueue.remove(path);
             }
           }, userId: syncUid);
-        } catch (_) {
+        } catch (error) {
           failed = true;
+          _syncError = error.toString();
+          final normalized = error.toString().toLowerCase();
+          permissionDenied = normalized.contains('permission_denied') ||
+              normalized.contains('permission-denied') ||
+              normalized.contains('permission denied');
+          if (permissionDenied) _syncBlockedUid = syncUid;
           break;
         }
       }
@@ -218,15 +272,53 @@ class DatabaseService {
         final prefs = await SharedPreferences.getInstance();
         await _syncPendingProfilePhoto(prefs, syncUid);
       }
+    } catch (error) {
+      failed = true;
+      _syncError = error.toString();
+      final normalized = error.toString().toLowerCase();
+      permissionDenied = normalized.contains('permission_denied') ||
+          normalized.contains('permission-denied') ||
+          normalized.contains('permission denied');
+      if (permissionDenied) _syncBlockedUid = syncUid;
     } finally {
       _syncing = false;
-      if (!failed &&
-          _auth.currentUser?.uid == syncUid &&
-          _connected &&
-          _queueRevision > startingRevision) {
-        unawaited(syncPendingWrites());
+      if (_auth.currentUser?.uid != syncUid) return;
+      if (failed) {
+        _syncStatus = permissionDenied ? 'permission_denied' : 'sync_failed';
+        if (!permissionDenied) _scheduleSyncRetry(syncUid);
+      } else {
+        _syncRetryAttempt = 0;
+        _syncRetryTimer?.cancel();
+        _syncRetryTimer = null;
+        var pending = true;
+        try {
+          pending = await hasPendingChanges();
+        } catch (error) {
+          _syncError = error.toString();
+        }
+        _syncStatus = pending ? 'waiting_to_sync' : 'synced';
+        if (pending) _scheduleSyncRetry(syncUid);
+        if (!pending &&
+            _connected &&
+            _queueRevision > startingRevision) {
+          unawaited(syncPendingWrites());
+        }
       }
     }
+  }
+
+  static void _scheduleSyncRetry(String userId) {
+    if (_syncRetryTimer?.isActive ?? false) return;
+    _syncRetryAttempt++;
+    final exponent = (_syncRetryAttempt - 1).clamp(0, 6);
+    final delaySeconds = 1 << exponent;
+    _syncRetryTimer = Timer(Duration(seconds: delaySeconds), () {
+      if (_auth.currentUser?.uid == userId &&
+          _connected &&
+          _syncBlockedUid != userId) {
+        unawaited(syncPendingWrites());
+      }
+    });
   }
 
   static Future<void> _syncPendingProfilePhoto(
@@ -299,6 +391,50 @@ class DatabaseService {
     }
   }
 
+  /// Queue a UID-scoped settings write using the same durable offline queue.
+  static Future<void> queueUserSetting(
+    String path, {
+    Object? value,
+    bool remove = false,
+    bool onlyIfAbsent = false,
+  }) async {
+    final userId = _auth.currentUser?.uid;
+    if (userId == null || !path.startsWith('users/$userId/settings/')) {
+      throw StateError('Settings path is not scoped to the signed-in UID');
+    }
+    await _withQueueLock<void>((queue, prefs) async {
+      if (_auth.currentUser?.uid != userId) throw StateError('Account changed');
+      if (!onlyIfAbsent || !queue.containsKey(path)) {
+        queue[path] = <String, dynamic>{
+          'operation': remove ? 'remove' : 'set',
+          'value': remove ? null : value,
+        };
+        _queueRevision++;
+      }
+    }, userId: userId);
+    if (_connected && _auth.currentUser?.uid == userId) {
+      unawaited(syncPendingWrites());
+    } else {
+      _syncStatus = 'waiting_to_sync';
+    }
+  }
+
+  /// Returns null when offline, pending locally, missing in cloud, or unreadable.
+  /// Callers retain their local cache in those cases.
+  static Future<Object?> readCloudSetting(String path) async {
+    final userId = _auth.currentUser?.uid;
+    if (userId == null || !_connected ||
+        !path.startsWith('users/$userId/settings/')) return null;
+    if (await _hasPendingPrefix(path, userId: userId)) return null;
+    try {
+      final snapshot = await _db.ref(path).get().timeout(const Duration(seconds: 8));
+      if (_auth.currentUser?.uid != userId || !snapshot.exists) return null;
+      return snapshot.value;
+    } catch (_) {
+      return null;
+    }
+  }
+
   static Future<bool> hasPendingChanges() async {
     final userId = _auth.currentUser?.uid;
     if (userId == null) return false;
@@ -339,6 +475,7 @@ class DatabaseService {
         'value': cloudProfileMap,
       };
       _queueRevision++;
+      if (!_connected) _syncStatus = 'waiting_to_sync';
     }, userId: userId);
     if (_connected && _auth.currentUser?.uid == userId) {
       unawaited(syncPendingWrites());
@@ -457,6 +594,7 @@ class DatabaseService {
         'value': hours > 0 ? hours : null,
       };
       _queueRevision++;
+      if (!_connected) _syncStatus = 'waiting_to_sync';
     }, userId: operationUid);
     if (_connected && _auth.currentUser?.uid == operationUid) {
       unawaited(syncPendingWrites());
@@ -491,8 +629,14 @@ class DatabaseService {
     final appDirectory = await getApplicationDocumentsDirectory();
     final photoDirectory = Directory('${appDirectory.path}/ot_diary/profile_photos');
     await photoDirectory.create(recursive: true);
-    final sourceExtension = source.path.split('.').last.toLowerCase();
-    final extension = ['png', 'webp'].contains(sourceExtension) ? sourceExtension : 'jpg';
+    final fileSize = await source.length();
+    final header = await source.openRead(0, 12).expand((chunk) => chunk).toList();
+    final extension = ProfilePhotoValidator.detectExtension(header, fileSize);
+    if (extension == null) {
+      throw const FormatException(
+        'Profile photo must be a valid JPEG/PNG/WebP file smaller than 5 MiB',
+      );
+    }
     final destination = File(
       '${photoDirectory.path}/avatar_${userId}_${DateTime.now().microsecondsSinceEpoch}.$extension',
     );
@@ -507,7 +651,11 @@ class DatabaseService {
     final queueSaved = await prefs.setString(_pendingPhotoKey(userId), destination.path);
     if (!pathSaved || !queueSaved) throw StateError('Could not persist profile photo queue');
     _queueRevision++;
-    if (_connected && _auth.currentUser?.uid == userId) unawaited(syncPendingWrites());
+    if (_connected && _auth.currentUser?.uid == userId) {
+      unawaited(syncPendingWrites());
+    } else {
+      _syncStatus = 'waiting_to_sync';
+    }
     return destination.path;
   }
 

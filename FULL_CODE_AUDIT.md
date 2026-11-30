@@ -50,3 +50,31 @@ Run #37 passed Analyze, unit/widget tests, Android embedding verification, Debug
 ## Gate
 
 **Production readiness: NO-GO.** Production signing, live Firebase Rules verification and physical-device/regression testing remain required.
+
+## 2.2.2 Final Stability audit update
+
+- Branch: `fix/ot-diary-v2.2.2-final-stability`
+- Audited source commit: `0301f31abc05b0c92f755034e9c6bf62d5028671`
+- App version: `2.2.2+5`; application ID remains `com.otdiary.app`.
+- CI evidence: Feature Stability CI Run #75 and Main Build Run #134 both completed successfully on this source commit.
+
+### Findings updated
+
+- **FIXED AND VERIFIED BY CI:** Registration salary/allowance/OT-rate inputs reject invalid, negative and non-finite values instead of silently defaulting to zero; duplicate submit guard added.
+- **FIXED AND VERIFIED BY CI:** Registration profile-save recovery uses a password-free draft bound to the authenticated UID and retries during subsequent login.
+- **FIXED AND VERIFIED BY CI:** Profile photo is checked by JPEG/PNG/WebP binary signature and is limited to less than 5 MiB before local queue/upload.
+- **FIXED AND VERIFIED BY CI:** Backup cloud completeness validates Profile, OT, monthly target and holiday shapes; pending operations are included and applied to the consolidated export; token/password-like profile fields are filtered.
+- **FIXED AND VERIFIED BY CI:** Offline sync has bounded exponential retry, explicit status labels and a Permission Denied block until manual retry.
+- **FIXED AND VERIFIED BY CI:** Monthly Target and Holiday use additive UID-scoped Firebase settings paths with durable queue writes and local migration.
+- **FIXED AND VERIFIED BY CI:** Main Build Workflow aligns with Stability CI, checks package/version, and uploads Debug and debug-signed Release-mode artifacts without regenerating the Android project.
+- **FIXED AND VERIFIED BY CI:** App version bumped to 2.2.2+5 with Android versionCode 5.
+
+### Still open / not proven
+
+- Backup/Restore concurrent-snapshot consistency and complete conflict/partial-restore UI need integration testing.
+- Firebase Emulator rules tests were not run; Live Rules are **NOT DEPLOYED / NOT VERIFIED**.
+- Physical-device tests for update compatibility, offline reboot/reconnect, notification delivery, photo upload, widget, export and restore are **NOT TESTED**.
+- Production signing certificate match is **BLOCKED**; current Release-mode APK is debug-signed.
+- No performance benchmark or two-device conflict test was run.
+
+The previous reports did not provide a comparable numeric rating scale. Current provisional ratings are recorded in the Merge Readiness report; no unsupported rating increase is claimed.
