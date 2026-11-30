@@ -196,7 +196,7 @@ class _HomeScreenState extends State<HomeScreen> {
           } else {
             _otData[day] = previousHours;
           }
-          if (controller != null && !controller.isDisposed) {
+          if (controller != null && identical(_controllers[day], controller)) {
             controller.text = previousHours != null && previousHours > 0
                 ? OtAnalytics.formatHours(previousHours)
                 : '';
