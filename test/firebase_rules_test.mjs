@@ -75,10 +75,14 @@ try {
     await assertFails(databaseSet(databaseRef(user1Db, 'users/user1/settings/monthlyTargets/2026_11'), 745));
   });
 
-  await check('holiday add and deletion tombstone allowed', async () => {
+  await check('holiday add, tombstone and calendar validation', async () => {
     const path = 'users/user1/settings/holidays/2026_11/2026_11_30';
     await assertSucceeds(databaseSet(databaseRef(user1Db, path), true));
     await assertSucceeds(databaseSet(databaseRef(user1Db, path), false));
+    await assertSucceeds(databaseSet(databaseRef(user1Db, 'users/user1/settings/holidays/2024_02/2024_02_29'), true));
+    await assertFails(databaseSet(databaseRef(user1Db, 'users/user1/settings/holidays/2025_02/2025_02_29'), true));
+    await assertFails(databaseSet(databaseRef(user1Db, 'users/user1/settings/holidays/2026_04/2026_04_31'), true));
+    await assertFails(databaseSet(databaseRef(user1Db, 'users/user1/settings/holidays/2026_11/2026_11_31'), true));
     await assertSucceeds(databaseSet(databaseRef(user1Db, 'users/user1/settings/holidayMigrationComplete'), true));
   });
 
