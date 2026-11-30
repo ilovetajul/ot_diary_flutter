@@ -1014,8 +1014,7 @@ class ExtraTools {
             }
             safeValue = value;
           }
-          if (safeValue != null &&
-              await DatabaseService.queueRestoreProfileField(field, safeValue)) {
+          if (await DatabaseService.queueRestoreProfileField(field, safeValue)) {
             restoredProfileFields++;
           }
         }
