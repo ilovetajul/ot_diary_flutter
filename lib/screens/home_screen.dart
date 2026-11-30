@@ -281,15 +281,24 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
 
-    if (confirmed != true) return;
+    if (confirmed != true || !mounted || _saving || _loading) return;
 
-    await DatabaseService.resetMonth(_currentYear, _currentMonth + 1);
-    _clearControllers();
-    if (!mounted) return;
-    setState(() => _otData = <int, double>{});
-    _initControllers();
-    await ExtraTools.publishWidget(_currentYear, _currentMonth + 1, _otData);
-    if (mounted) _showToast('এই মাসের OT রিসেট হয়েছে');
+    final year = _currentYear;
+    final month = _currentMonth + 1;
+    setState(() => _saving = true);
+    try {
+      await DatabaseService.resetMonth(year, month);
+      if (!mounted || year != _currentYear || month != _currentMonth + 1) return;
+      _clearControllers();
+      setState(() => _otData = <int, double>{});
+      _initControllers();
+      await ExtraTools.publishWidget(year, month, <int, double>{});
+      if (mounted) _showToast('এই মাসের OT রিসেট হয়েছে');
+    } catch (error) {
+      if (mounted) _showToast('মাস রিসেট ব্যর্থ — আগের তথ্য রাখা হয়েছে: $error', error: true);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   @override
