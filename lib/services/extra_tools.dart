@@ -913,7 +913,17 @@ class ExtraTools {
           }
           throw StateError('Cannot verify existing cloud target for $month');
         }
-        if (cloud.exists) continue; // never overwrite an existing cloud target
+        if (cloud.exists) {
+          // Cloud exists and Local is missing: rebuild only the missing local
+          // cache from Cloud. If both exist, preserve the existing local value.
+          final cloudValue = double.tryParse('${cloud.value}');
+          if (!safeLocal && cloudValue != null && cloudValue.isFinite &&
+              cloudValue > 0 && cloudValue <= 744) {
+            final saved = await prefs.setDouble(key, cloudValue);
+            if (!saved) throw StateError('Could not cache existing cloud target $month');
+          }
+          continue; // never overwrite an existing cloud target
+        }
         // Local may exist while Cloud is missing. Queue the current local
         // value rather than skipping it or replacing it with older backup data.
         await DatabaseService.queueUserSetting(
