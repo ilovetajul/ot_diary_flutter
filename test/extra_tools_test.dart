@@ -53,6 +53,36 @@ void main() {
       isFalse,
     );
   });
+  test('cloud completeness checks target and holiday settings', () {
+    final profile = <String, dynamic>{
+      'name': 'Test User',
+      'email': 'test@example.com',
+      'basic': 12000,
+      'allowance': 1000,
+      'rate': 60,
+    };
+    expect(
+      ExtraTools.isCompleteCloudSnapshot({
+        'profile': profile,
+        'ot': <String, dynamic>{},
+        'settings': {
+          'monthlyTargets': {'2026_11': 120},
+          'holidays': {
+            '2026_11': {'2026_11_30': true},
+          },
+        },
+      }),
+      isTrue,
+    );
+    expect(
+      ExtraTools.isCompleteCloudSnapshot({
+        'profile': profile,
+        'ot': <String, dynamic>{},
+        'settings': {'monthlyTargets': {'2026_11': double.nan}},
+      }),
+      isFalse,
+    );
+  });
   test('backup rejects pending operation metadata from another UID', () {
     final backup = <String, dynamic>{
       'format': 'ot-diary-backup-v1',
