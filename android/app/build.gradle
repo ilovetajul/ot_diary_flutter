@@ -1,15 +1,14 @@
-def releaseStoreFile = System.getenv("OT_DIARY_RELEASE_KEYSTORE_PATH")
-def releaseStorePassword = System.getenv("OT_DIARY_RELEASE_KEYSTORE_PASSWORD")
-def releaseKeyAlias = System.getenv("OT_DIARY_RELEASE_KEY_ALIAS")
-def releaseKeyPassword = System.getenv("OT_DIARY_RELEASE_KEY_PASSWORD")
-def releaseSigningReady = [releaseStoreFile, releaseStorePassword, releaseKeyAlias, releaseKeyPassword]
-        .every { it != null && !it.trim().isEmpty() }
-
 plugins {
     id "com.android.application"
     id "kotlin-android"
     id "dev.flutter.flutter-gradle-plugin"
 }
+
+def releaseStoreFile = System.getenv("OT_DIARY_RELEASE_KEYSTORE_PATH")
+def releaseStorePassword = System.getenv("OT_DIARY_RELEASE_KEYSTORE_PASSWORD")
+def releaseKeyAlias = System.getenv("OT_DIARY_RELEASE_KEY_ALIAS")
+def releaseKeyPassword = System.getenv("OT_DIARY_RELEASE_KEY_PASSWORD")
+def releaseSigningReady = [releaseStoreFile, releaseStorePassword, releaseKeyAlias, releaseKeyPassword].every { it != null && !it.trim().isEmpty() }
 
 android {
     signingConfigs {
