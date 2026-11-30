@@ -247,6 +247,17 @@ class ExtraTools {
     return true;
   }
 
+  static Map<String, dynamic> _safeProfile(Map raw) {
+    final profile = Map<String, dynamic>.from(raw);
+    profile.removeWhere(
+      (key, value) => RegExp(
+        r'(password|token|secret|credential|auth)',
+        caseSensitive: false,
+      ).hasMatch(key),
+    );
+    return profile;
+  }
+
   // Full online snapshot when cloud structure is valid; otherwise explicitly
   // partial. Local cache and durable pending operations are included as data.
   static Future<Map<String, dynamic>> snapshot() async {
@@ -268,7 +279,7 @@ class ExtraTools {
         if (raw is Map) {
           final cloudProfile = raw['profile'];
           if (cloudProfile is Map) {
-            profile = Map<String, dynamic>.from(cloudProfile);
+            profile = _safeProfile(cloudProfile);
           }
           final months = raw['ot'];
           if (months is Map) {
@@ -305,7 +316,7 @@ class ExtraTools {
     if (profile == null) {
       final cached = prefs.getString('profile_$uid');
       if (cached != null) {
-        profile = Map<String, dynamic>.from(jsonDecode(cached) as Map);
+        profile = _safeProfile(jsonDecode(cached) as Map);
       }
     }
 
@@ -334,14 +345,17 @@ class ExtraTools {
         pendingOperations.add(<String, dynamic>{
           'path': path,
           'operation': operation,
-          if (operation != 'remove') 'value': item['value'],
+          if (operation != 'remove')
+            'value': path == 'users/$uid/profile' && item['value'] is Map
+                ? _safeProfile(item['value'] as Map)
+                : item['value'],
         });
         if (path == 'users/$uid/profile' &&
             operation == 'update' &&
             item['value'] is Map) {
           profile = <String, dynamic>{
             ...?profile,
-            ...Map<String, dynamic>.from(item['value'] as Map),
+            ..._safeProfile(item['value'] as Map),
           };
         }
         final pathPrefix = 'users/$uid/ot/';
