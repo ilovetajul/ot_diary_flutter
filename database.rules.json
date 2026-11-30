@@ -33,7 +33,7 @@
           "$month": {
             ".validate": "$month.matches(/^(19|20|21)[0-9]{2}_(0[1-9]|1[0-2])$/)",
             "$day": {
-              ".validate": "$day.matches(/^(0?[1-9]|[12][0-9]|3[01])$/) && !($month.matches(/_02$/) && $day.matches(/^(30|31)$/)) && !($month.matches(/_(04|06|09|11)$/) && $day.matches(/^31$/)) && newData.isNumber() && newData.val() > 0 && newData.val() <= 24"
+              ".validate": "$day.matches(/^(0?[1-9]|[12][0-9]|3[01])$/) && !($month.matches(/_02$/) && $day.matches(/^(30|31)$/)) && !($month.matches(/_(04|06|09|11)$/) && $day.matches(/^31$/)) && newData.isNumber() && newData.val() > 0 && newData.val() <= 24 && !($day.matches(/^29$/) && $month.matches(/_02$/) && !$month.matches(/^(19(04|08|12|16|20|24|28|32|36|40|44|48|52|56|60|64|68|72|76|80|84|88|92|96)|20(00|04|08|12|16|20|24|28|32|36|40|44|48|52|56|60|64|68|72|76|80|84|88|92|96))_02$/))"
             }
           }
         },
