@@ -14,6 +14,22 @@ import '../models/user_profile.dart';
 import '../utils/ot_entry_validator.dart';
 import 'database_service.dart';
 
+class RestoreSummary {
+  const RestoreSummary({
+    required this.otRecords,
+    required this.targets,
+    required this.holidays,
+    required this.profileFields,
+    required this.pendingSync,
+  });
+
+  final int otRecords;
+  final int targets;
+  final int holidays;
+  final int profileFields;
+  final bool pendingSync;
+}
+
 class ExtraTools {
   static const _channel = MethodChannel('com.otdiary.app/tools');
   static String get account => FirebaseAuth.instance.currentUser!.uid;
@@ -740,7 +756,13 @@ class ExtraTools {
   }
   // Online-only, non-destructive restore: server transactions fill absent days.
   // Profile and avatar remain unchanged; profile metadata in backup is informational.
-  static Future<int> restoreMissing(Map<String, dynamic> backup) async {
+  static Future<RestoreSummary> restoreMissing(
+    Map<String, dynamic> backup, {
+    bool restoreOt = true,
+    bool restoreTargets = true,
+    bool restoreHolidays = true,
+    bool restoreProfile = true,
+  }) async {
     final uid = account;
     final data = validatedBackup(backup, uid);
     if (await DatabaseService.hasPendingChanges()) {
@@ -748,8 +770,9 @@ class ExtraTools {
     }
     var online = DatabaseService.isOnline;
     var restored = 0;
-    for (final month in data.entries) {
-      for (final day in month.value.entries) {
+    if (restoreOt) {
+      for (final month in data.entries) {
+        for (final day in month.value.entries) {
         if (account != uid) throw StateError('Account changed; restore stopped safely');
         online = DatabaseService.isOnline;
         if (online) {
@@ -766,22 +789,24 @@ class ExtraTools {
             online = false;
           }
         }
-        if (!online) {
-          final parts = month.key.split('_');
-          final queued = await DatabaseService.queueRestoreMissingOTDay(
-            int.parse(parts[0]),
-            int.parse(parts[1]),
-            int.parse(day.key),
-            day.value,
-          );
-          if (queued) restored++;
+          if (!online) {
+            final parts = month.key.split('_');
+            final queued = await DatabaseService.queueRestoreMissingOTDay(
+              int.parse(parts[0]),
+              int.parse(parts[1]),
+              int.parse(day.key),
+              day.value,
+            );
+            if (queued) restored++;
+          }
         }
       }
     }
     final prefs = await SharedPreferences.getInstance();
     if (account != uid) throw StateError('Account changed');
+    var restoredTargets = 0;
     final targets = backup['targets'];
-    if (targets is Map) {
+    if (restoreTargets && targets is Map) {
       for (final entry in targets.entries) {
         final month = '${entry.key}';
         final hours = double.tryParse('${entry.value}');
@@ -810,6 +835,7 @@ class ExtraTools {
             value: valueToSync,
             onlyIfAbsent: true,
           );
+          restoredTargets++;
           if (!safeLocal) {
             final saved = await prefs.setDouble(key, hours);
             if (!saved) throw StateError('Could not persist restored target $month');
@@ -826,6 +852,7 @@ class ExtraTools {
               value: valueToSync,
               onlyIfAbsent: true,
             );
+            restoredTargets++;
             if (!safeLocal) {
               final saved = await prefs.setDouble(key, hours);
               if (!saved) throw StateError('Could not persist restored target $month');
@@ -842,6 +869,7 @@ class ExtraTools {
           value: valueToSync,
           onlyIfAbsent: true,
         );
+        restoredTargets++;
         if (!safeLocal) {
           final saved = await prefs.setDouble(key, hours);
           if (!saved) throw StateError('Could not persist restored target $month');
@@ -849,8 +877,9 @@ class ExtraTools {
       }
     }
 
+    var restoredHolidays = 0;
     final holidays = backup['holidays'];
-    if (holidays is List) {
+    if (restoreHolidays && holidays is List) {
       final localKey = 'ot_holidays_$uid';
       final values = (prefs.getStringList(localKey) ?? <String>[]).toSet();
       for (final item in uniqueValidHolidayDates(holidays)) {
@@ -864,6 +893,7 @@ class ExtraTools {
             onlyIfAbsent: true,
           );
           values.add(item);
+          restoredHolidays++;
           continue;
         }
         final cloud = await DatabaseService.readCloudSettingResult(path);
@@ -875,6 +905,7 @@ class ExtraTools {
               onlyIfAbsent: true,
             );
             values.add(item);
+            restoredHolidays++;
             continue;
           }
           throw StateError('Cannot verify existing cloud holiday $item');
@@ -882,7 +913,7 @@ class ExtraTools {
         if (cloud.exists) {
           // true means already present; false is a deletion tombstone and must
           // not be resurrected from an older backup.
-          if (cloud.value == true) values.add(item);
+          if (cloud.value == true && values.add(item)) restoredHolidays++;
           continue;
         }
         // Local may exist while Cloud is missing; add an idempotent cloud
@@ -893,11 +924,50 @@ class ExtraTools {
           onlyIfAbsent: true,
         );
         values.add(item);
+        restoredHolidays++;
       }
       final saved = await prefs.setStringList(localKey, values.toList());
       if (!saved) throw StateError('Could not persist restored holiday cache');
     }
-    return restored;
+    var restoredProfileFields = 0;
+    if (restoreProfile) {
+      final profile = backup['profile'];
+      if (profile is Map) {
+        for (final field in ['name', 'idNo', 'basic', 'allowance', 'rate', 'email']) {
+          if (!profile.containsKey(field)) continue;
+          final rawValue = profile[field];
+          Object? safeValue;
+          if (['name', 'idNo', 'email'].contains(field)) {
+            final value = rawValue?.toString().trim() ?? '';
+            if (value.isEmpty || value.length > (field == 'email' ? 254 : 100) ||
+                (field == 'email' && !value.contains('@'))) {
+              continue;
+            }
+            safeValue = value;
+          } else {
+            final value = double.tryParse('$rawValue');
+            final max = field == 'rate' ? 1000000.0 : 100000000.0;
+            if (value == null || !value.isFinite || value < 0 || value > max) {
+              continue;
+            }
+            safeValue = value;
+          }
+          if (safeValue != null &&
+              await DatabaseService.queueRestoreProfileField(field, safeValue)) {
+            restoredProfileFields++;
+          }
+        }
+      }
+    }
+    if (account != uid) throw StateError('Account changed');
+    final pending = await DatabaseService.hasPendingChanges();
+    return RestoreSummary(
+      otRecords: restored,
+      targets: restoredTargets,
+      holidays: restoredHolidays,
+      profileFields: restoredProfileFields,
+      pendingSync: pending,
+    );
   }
   static String csv(int year, int month, Map<int, double> data, double rate) {
     final b = StringBuffer('\uFEFFDate,OT Hours,Estimated OT BDT\r\n');
