@@ -98,9 +98,9 @@ jobs:
           test -f android/settings.gradle
           test -f android/app/build.gradle
           grep -F 'applicationId "com.otdiary.app"' android/app/build.gradle
-          grep -F 'versionName "2.2.3"' android/app/build.gradle
-          grep -F 'versionCode 6' android/app/build.gradle
-          grep -F 'version: 2.2.3+6' pubspec.yaml
+          grep -F 'versionName "2.2.3.1"' android/app/build.gradle
+          grep -F 'versionCode 7' android/app/build.gradle
+          grep -F 'version: 2.2.3.1+7' pubspec.yaml
 
       - name: Get dependencies
         run: flutter pub get
