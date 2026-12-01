@@ -91,7 +91,7 @@ jobs:
       - name: Upload resolved Flutter dependency lockfile
         uses: actions/upload-artifact@v4
         with:
-          name: OT-Diary-2.2.3-pubspec-lock
+          name: OT-Diary-2.2.4-pubspec-lock
           path: pubspec.lock
           if-no-files-found: error
           retention-days: 14
@@ -117,13 +117,13 @@ jobs:
       - name: Upload Flutter coverage report
         uses: actions/upload-artifact@v4
         with:
-          name: OT-Diary-2.2.3-coverage
+          name: OT-Diary-2.2.4-coverage
           path: coverage/lcov.info
           if-no-files-found: error
           retention-days: 14
 
       - name: Enforce coverage floor and critical utility coverage
-        run: python3 tool/check_coverage.py coverage/lcov.info --minimum-total 15
+        run: python3 tool/check_coverage.py coverage/lcov.info --minimum-total 20
 
       - name: Verify Android embedding
         shell: bash
@@ -149,7 +149,7 @@ jobs:
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: OT-Diary-2.2.3-debug-apk
+          name: OT-Diary-2.2.4-debug-apk
           path: build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
           retention-days: 14
@@ -205,7 +205,7 @@ jobs:
       - name: Upload release-mode test APK
         uses: actions/upload-artifact@v4
         with:
-          name: OT-Diary-2.2.3-release-mode-${{ steps.signing.outputs.status }}
+          name: OT-Diary-2.2.4-release-mode-${{ steps.signing.outputs.status }}
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
           retention-days: 14
