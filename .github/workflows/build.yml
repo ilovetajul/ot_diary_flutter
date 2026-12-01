@@ -85,8 +85,8 @@ jobs:
           grep -F 'version: 2.2.4+8' pubspec.yaml
           grep -F 'targetSdkVersion 36' android/app/build.gradle
 
-      - name: Get dependencies
-        run: flutter pub get
+      - name: Get dependencies from committed lockfile
+        run: flutter pub get --enforce-lockfile
 
       - name: Upload resolved Flutter dependency lockfile
         uses: actions/upload-artifact@v4
