@@ -80,9 +80,10 @@ jobs:
           test -f android/settings.gradle
           test -f android/app/build.gradle
           grep -F 'applicationId "com.otdiary.app"' android/app/build.gradle
-          grep -F 'versionName "2.2.3.1"' android/app/build.gradle
-          grep -F 'versionCode 7' android/app/build.gradle
-          grep -F 'version: 2.2.3+7' pubspec.yaml
+          grep -F 'versionName "2.2.3.2"' android/app/build.gradle
+          grep -F 'versionCode 8' android/app/build.gradle
+          grep -F 'version: 2.2.3.2+8' pubspec.yaml
+          grep -F 'targetSdkVersion 36' android/app/build.gradle
 
       - name: Get dependencies
         run: flutter pub get
@@ -120,6 +121,9 @@ jobs:
           path: coverage/lcov.info
           if-no-files-found: error
           retention-days: 14
+
+      - name: Enforce coverage floor and critical utility coverage
+        run: python3 tool/check_coverage.py coverage/lcov.info --minimum-total 15
 
       - name: Verify Android embedding
         shell: bash
