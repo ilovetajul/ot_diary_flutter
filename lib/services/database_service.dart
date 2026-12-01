@@ -80,7 +80,6 @@ class DatabaseService {
 
   static String _cacheKey(String key, [String? userId]) => 'ot_${userId ?? uid}_$key';
   static String _profileKey([String? userId]) => 'profile_${userId ?? uid}';
-  static String _pendingKey(String userId) => 'ot_pending_sync_$userId';
   static String _photoPathKey([String? userId]) => 'ot_profile_photo_path_${userId ?? uid}';
   static String _pendingPhotoKey([String? userId]) => 'ot_pending_profile_photo_${userId ?? uid}';
   static Future<void> initialize() async {
