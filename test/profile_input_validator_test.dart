@@ -17,5 +17,20 @@ void main() {
       expect(ProfileInputValidator.parseNonNegativeFinite('NaN'), isNull);
       expect(ProfileInputValidator.parseNonNegativeFinite('Infinity'), isNull);
     });
+
+    test('enforces numeric ceilings shared with Firebase Rules', () {
+      expect(ProfileInputValidator.parseNonNegativeFinite('100000000', max: ProfileInputValidator.maxBasicSalary), 100000000);
+      expect(ProfileInputValidator.parseNonNegativeFinite('100000001', max: ProfileInputValidator.maxBasicSalary), isNull);
+      expect(ProfileInputValidator.parseNonNegativeFinite('1000000', max: ProfileInputValidator.maxOtRate), 1000000);
+      expect(ProfileInputValidator.parseNonNegativeFinite('1000001', max: ProfileInputValidator.maxOtRate), isNull);
+    });
+    test('validates profile text lengths shared with Firebase Rules', () {
+      expect(ProfileInputValidator.isValidName('A' * 100), isTrue);
+      expect(ProfileInputValidator.isValidName('A' * 101), isFalse);
+      expect(ProfileInputValidator.isValidName('  '), isFalse);
+      expect(ProfileInputValidator.isValidId('I' * 101), isFalse);
+      expect(ProfileInputValidator.isValidEmail('user@example.com'), isTrue);
+      expect(ProfileInputValidator.isValidEmail('a' * 250 + '@x'), isFalse);
+    });
   });
 }
