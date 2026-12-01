@@ -882,8 +882,8 @@ class DatabaseService {
       final current=local[field];final missing=current==null||(current is String&&current.trim().isEmpty);
       if(cloudReadable&&cloudExists){if(missing&&cloudValue!=null){local[field]=cloudValue;if(!await prefs.setString(cacheKey,jsonEncode(local)))throw StateError('Could not cache cloud profile field');}return;}
       final queuedValue=missing?value:current;
-      if(missing){local[field]=value;if(!await prefs.setString(cacheKey,jsonEncode(local)))throw StateError('Could not save restored profile cache');restored=true;}
-      queue[path]={'operation':'setIfAbsent','value':queuedValue};_queueRevision++;if(!_connected)_syncStatus='waiting_to_sync';
+      if(missing){local[field]=value;if(!await prefs.setString(cacheKey,jsonEncode(local)))throw StateError('Could not save restored profile cache');}
+      queue[path]={'operation':'setIfAbsent','value':queuedValue};_queueRevision++;restored=true;if(!_connected)_syncStatus='waiting_to_sync';
     },userId:userId);
     if(_connected&&_auth.currentUser?.uid==userId)unawaited(syncPendingWrites());
     return restored;
