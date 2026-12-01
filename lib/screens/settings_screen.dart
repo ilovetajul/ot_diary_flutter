@@ -698,7 +698,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const SizedBox(height: 28),
           Center(
             child: Text(
-              'OT Diary · Version 2.2.3.1',
+              'OT Diary · Version 2.2.3.2',
               style: TextStyle(
                 color: AppColors.muted,
                 fontSize: 11,
