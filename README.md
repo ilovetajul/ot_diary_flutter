@@ -40,7 +40,14 @@ flutter test
 flutter build apk --release
 ```
 
-GitHub Actions `main`, `master`, এবং `feature/**` branch-এ APK build করে Artifact হিসেবে সংরক্ষণ করে। Workflow বিদ্যমান Android project মুছে বা নতুন করে তৈরি করে না; শুধু অনুপস্থিত Gradle wrapper files temporary Flutter template থেকে পূরণ করে এবং launcher icon generate করে।
+GitHub Actions `main`, `master`, এবং `fix/**` branch-এ APK build করে Artifact হিসেবে সংরক্ষণ করে। Workflow বিদ্যমান Android project মুছে বা নতুন করে তৈরি করে না; শুধু অনুপস্থিত Gradle wrapper files temporary Flutter template থেকে পূরণ করে এবং launcher icon generate করে।
+
+## Android compatibility
+
+- Compile SDK: Android 16 (API 36)
+- Target SDK: Android 16 (API 36)
+- Minimum SDK: Android 5.0 (API 21)
+- Google Play-এর 2026 নতুন App ও Update submission requirement অনুযায়ী Target API 36 রাখা হয়েছে।
 
 ## Offline data সতর্কতা
 
@@ -48,4 +55,4 @@ OT ও Profile প্রথমে local cache-এ সেভ হয় এবং pen
 
 ## Version
 
-`2.1.0+2`
+`2.2.3.2+8`
