@@ -201,6 +201,7 @@ void main() {
     expect(profile['name'], 'Integration User');
     expect(profile.containsKey('password'), isFalse);
     expect(profile.containsKey('refreshToken'), isFalse);
+    expect(() => ExtraTools.validatedBackup(backup, userId), returnsNormally);
 
     final ot = backup['ot'] as Map;
     final month = ot['2026_12'] as Map;
@@ -244,5 +245,123 @@ void main() {
           holiday.value == true &&
           !pendingChanges;
     }, 'all backup-test pending operations to synchronize');
+  });
+
+  testWidgets('reconciles restored profile cache when an existing cloud value wins',
+      (tester) async {
+    final cloudRate = database.ref('users/$userId/profile/rate');
+    await cloudRate.set(60);
+    await preferences.setString(
+      'profile_$userId',
+      jsonEncode({
+        'name': 'Profile Restore User',
+        'idNo': 'PROFILE-01',
+        'basic': 1000,
+        'allowance': 200,
+        'rate': 70.0,
+        'email': 'profile-restore@example.com',
+      }),
+    );
+
+    database.goOffline();
+    await _waitUntil(
+      () async => !DatabaseService.isOnline,
+      'Realtime Database offline state before profile restore',
+    );
+
+    final outcome = await DatabaseService.queueRestoreProfileField('rate', 70.0);
+    expect(outcome.queued, isTrue);
+    expect(outcome.alreadyPresent, isTrue);
+    expect(await DatabaseService.hasPendingChanges(), isTrue);
+
+    database.goOnline();
+    await _waitUntil(
+      () async => DatabaseService.isOnline,
+      'Realtime Database reconnection after profile restore',
+    );
+    await _waitUntil(() async {
+      final cloud = await cloudRate.get();
+      final pending = await DatabaseService.hasPendingChanges();
+      final raw = preferences.getString('profile_$userId');
+      if (raw == null) return false;
+      final cached = jsonDecode(raw) as Map;
+      return cloud.value == 60 && !pending && cached['rate'] == 60;
+    }, 'cloud-wins profile restore reconciliation');
+
+    expect((await cloudRate.get()).value, 60);
+    final cached = jsonDecode(preferences.getString('profile_$userId')!) as Map;
+    expect(cached['rate'], 60);
+  });
+
+  testWidgets('isolates offline OT queues when switching Firebase accounts',
+      (tester) async {
+    const password = 'TestPass123!';
+    final suffix = DateTime.now().millisecondsSinceEpoch;
+    final emailA = 'ot-diary-a-$suffix@example.test';
+    final emailB = 'ot-diary-b-$suffix@example.test';
+
+    final anonymousA = FirebaseAuth.instance.currentUser!;
+    final linkedA = await anonymousA.linkWithCredential(
+      EmailAuthProvider.credential(email: emailA, password: password),
+    );
+    final uidA = linkedA.user!.uid;
+    expect(uidA, userId);
+
+    database.goOffline();
+    await _waitUntil(
+      () async => !DatabaseService.isOnline,
+      'Realtime Database offline state before account switch',
+    );
+    await DatabaseService.saveOTDay(2026, 12, 8, 5.5);
+    expect(await DatabaseService.hasPendingChanges(), isTrue);
+
+    await DatabaseService.onLogout();
+    await FirebaseAuth.instance.signOut();
+    final createdB = await FirebaseAuth.instance.createUserWithEmailAndPassword(
+      email: emailB,
+      password: password,
+    );
+    final uidB = createdB.user!.uid;
+    expect(uidB, isNot(uidA));
+    expect(await DatabaseService.hasPendingChanges(), isFalse);
+    expect(await DatabaseService.getMonthData(2026, 12), isEmpty);
+
+    await DatabaseService.saveOTDay(2026, 12, 9, 6.5);
+    expect(await DatabaseService.hasPendingChanges(), isTrue);
+
+    database.goOnline();
+    await _waitUntil(
+      () async => DatabaseService.isOnline,
+      'Realtime Database reconnection for second account',
+    );
+    final dayB = database.ref('users/$uidB/ot/2026_12/9');
+    final dayA = database.ref('users/$uidA/ot/2026_12/8');
+    await _waitUntil(() async {
+      final cloudB = await dayB.get();
+      final pendingB = await DatabaseService.hasPendingChanges();
+      return cloudB.value == 6.5 && !pendingB;
+    }, 'second account queue synchronization');
+
+    expect((await dayA.get()).exists, isFalse);
+
+    await DatabaseService.onLogout();
+    await FirebaseAuth.instance.signOut();
+    await FirebaseAuth.instance.signInWithEmailAndPassword(
+      email: emailA,
+      password: password,
+    );
+    expect(FirebaseAuth.instance.currentUser!.uid, uidA);
+
+    await DatabaseService.syncPendingWrites();
+    await _waitUntil(() async {
+      final cloudA = await dayA.get();
+      final pendingA = await DatabaseService.hasPendingChanges();
+      return cloudA.value == 5.5 && !pendingA;
+    }, 'first account queue synchronization after switching back');
+
+    final monthA = await DatabaseService.getMonthData(2026, 12);
+    expect(monthA, containsPair(8, 5.5));
+    expect(monthA.containsKey(9), isFalse);
+    expect((await dayB.get()).value, 6.5);
   });
 }
