@@ -214,7 +214,12 @@ class _ExtraToolsScreenState extends State<ExtraToolsScreen> {
     final syncMessage = result.pendingSync
         ? 'Cloud Sync pending — Internet ফিরলে Sync হবে।'
         : 'Cloud Sync complete.';
-    _message('Restore Summary: OT ${result.otRecords}, Targets ${result.targets}, Holidays ${result.holidays}, Profile fields ${result.profileFields}. $syncMessage');
+    _message(
+      'Restore Summary: OT ${result.otRecords}, Targets ${result.targets}, '
+      'Holidays ${result.holidays}, Profile fields ${result.profileFields}. '
+      'Already present: ${result.alreadyPresent}, queued: ${result.queuedForSync}, '
+      'skipped: ${result.skipped}. $syncMessage',
+    );
   });
   Future<void> _yearly() async => _run(() async {
     final value = await ExtraTools.snapshot();
