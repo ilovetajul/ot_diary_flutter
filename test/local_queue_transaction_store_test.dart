@@ -268,6 +268,80 @@ void main() {
       );
     });
 
+    test('rejects a journal with an invalid state or snapshot shape',
+        () async {
+      await preferences.setString(
+        'ot_transaction_journal_user-a',
+        jsonEncode({'state': 123, 'snapshot': <String, dynamic>{}}),
+      );
+
+      await expectLater(
+        store.recoverTransactionJournal(preferences, 'user-a'),
+        throwsA(isA<FormatException>()),
+      );
+      expect(
+        preferences.getString('ot_transaction_journal_user-a'),
+        isNotNull,
+      );
+    });
+
+    test('reports recovery-required when rollback journal is corrupted mid-write',
+        () async {
+      await preferences.setString('profile_user-a', '{"name":"Before"}');
+
+      await expectLater(
+        store.withLock<void>(
+          userId: 'user-a',
+          action: (queue, prefs) async {
+            await prefs.setString('profile_user-a', '{"name":"Changed"}');
+            await prefs.setString(
+              'ot_transaction_journal_user-a',
+              '{corrupted during write',
+            );
+            throw StateError('simulated transaction failure');
+          },
+        ),
+        throwsA(
+          isA<StateError>().having(
+            (error) => error.message,
+            'message',
+            contains('recovery is required'),
+          ),
+        ),
+      );
+
+      expect(
+        preferences.getString('profile_user-a'),
+        '{"name":"Changed"}',
+      );
+      expect(
+        preferences.getString('ot_transaction_journal_user-a'),
+        '{corrupted during write',
+      );
+    });
+
+    test('does not start a transaction when an earlier journal is malformed',
+        () async {
+      await preferences.setString(
+        'ot_transaction_journal_user-a',
+        '{broken before transaction',
+      );
+
+      await expectLater(
+        store.withLock<void>(
+          userId: 'user-a',
+          action: (queue, prefs) async {
+            fail('The action must not run while journal recovery is blocked');
+          },
+        ),
+        throwsA(isA<FormatException>()),
+      );
+      expect(
+        preferences.getString('ot_transaction_journal_user-a'),
+        '{broken before transaction',
+      );
+    });
+
     test('preserves data when a journal contains a foreign UID key',
         () async {
       await preferences.setString('profile_user-a', '{"name":"Keep"}');
