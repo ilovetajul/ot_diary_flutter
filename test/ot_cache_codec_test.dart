@@ -13,7 +13,7 @@ void main() {
     test('decodes Firebase lists using one-based day numbers', () {
       expect(
         OtCacheCodec.decodeHours([null, 2, 3.5], year: 2026, month: 11),
-        {2: 2.0, 3: 3.5},
+        {1: 2.0, 2: 3.5},
       );
     });
 
