@@ -56,4 +56,6 @@ jobs:
             exit 0
           fi
           git commit -m "Commit reproducible Flutter and npm dependency lockfiles"
+          git fetch origin "${GITHUB_REF_NAME}"
+          git rebase FETCH_HEAD
           git push origin "HEAD:${GITHUB_REF_NAME}"
