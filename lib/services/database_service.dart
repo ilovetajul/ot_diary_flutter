@@ -16,6 +16,7 @@ import '../utils/ot_cache_codec.dart';
 import '../utils/pending_sync_queue.dart';
 import '../utils/restore_item_result.dart';
 import '../utils/local_queue_transaction_store.dart';
+import '../utils/ot_restore_reconciler.dart';
 
 class CloudSettingReadResult {
   const CloudSettingReadResult({
@@ -210,7 +211,18 @@ class DatabaseService {
               if (currentData != null) return Transaction.abort();
               return Transaction.success(item['value']);
             }, applyLocally: false);
-            await _reconcileRestoredProfileCache(syncUid,path,item['value'],result.snapshot.value);
+            await _reconcileRestoredProfileCache(
+              syncUid,
+              path,
+              item['value'],
+              result.snapshot.value,
+            );
+            await _reconcileRestoredOTCache(
+              syncUid,
+              path,
+              item['value'],
+              result.snapshot.value,
+            );
           } else {
             throw StateError('Unknown pending operation');
           }
@@ -696,6 +708,66 @@ class DatabaseService {
       unawaited(syncPendingWrites());
     }
     return outcome;
+  }
+
+  static Future<void> _reconcileRestoredOTCache(
+    String userId,
+    String path,
+    Object? queuedValue,
+    Object? cloudValue,
+  ) async {
+    final segments = path.split('/');
+    if (segments.length != 5 ||
+        segments[0] != 'users' ||
+        segments[1] != userId ||
+        segments[2] != 'ot') {
+      return;
+    }
+
+    final monthParts = segments[3].split('_');
+    if (monthParts.length != 2) return;
+    final year = int.tryParse(monthParts[0]);
+    final month = int.tryParse(monthParts[1]);
+    final day = int.tryParse(segments[4]);
+    final cloudHours = double.tryParse(cloudValue?.toString() ?? '');
+    if (year == null ||
+        month == null ||
+        day == null ||
+        cloudHours == null ||
+        !OtEntryValidator.isValidDate(year, month, day) ||
+        !OtEntryValidator.isValidHours(cloudHours) ||
+        cloudHours <= 0) {
+      return;
+    }
+
+    await _withQueueLock<void>((queue, preferences) async {
+      if (_auth.currentUser?.uid != userId) return;
+      final cacheKey = _cacheKey(segments[3], userId);
+      final raw = preferences.getString(cacheKey);
+      if (raw == null || raw.isEmpty) return;
+
+      final local = OtCacheCodec.decodeHours(
+        jsonDecode(raw),
+        year: year,
+        month: month,
+      );
+      if (!OtRestoreReconciler.shouldAdoptCloudValue(
+        cachedValue: local[day],
+        queuedValue: queuedValue,
+        cloudValue: cloudHours,
+      )) {
+        return;
+      }
+
+      local[day] = cloudHours;
+      final saved = await preferences.setString(
+        cacheKey,
+        jsonEncode(OtCacheCodec.encodeHours(local)),
+      );
+      if (!saved) {
+        throw StateError('Could not reconcile restored OT cache');
+      }
+    }, userId: userId);
   }
 
   static Future<void> _reconcileRestoredProfileCache(String userId,String path,Object? queuedValue,Object? cloudValue) async {
