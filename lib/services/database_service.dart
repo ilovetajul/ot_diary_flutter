@@ -15,6 +15,7 @@ import '../utils/profile_restore_reconciler.dart';
 import '../utils/ot_cache_codec.dart';
 import '../utils/pending_sync_queue.dart';
 import '../utils/restore_item_result.dart';
+import '../utils/local_queue_transaction_store.dart';
 
 class CloudSettingReadResult {
   const CloudSettingReadResult({
@@ -48,7 +49,6 @@ class DatabaseService {
   static bool _connected = false;
   static bool _syncing = false;
   static int _queueRevision = 0;
-  static Future<void> _queueLock = Future<void>.value();
   static Timer? _syncRetryTimer;
   static String? _syncRetryUid;
   static int _syncRetryAttempt = 0;
@@ -82,84 +82,6 @@ class DatabaseService {
   static String _pendingKey(String userId) => 'ot_pending_sync_$userId';
   static String _photoPathKey([String? userId]) => 'ot_profile_photo_path_${userId ?? uid}';
   static String _pendingPhotoKey([String? userId]) => 'ot_pending_profile_photo_${userId ?? uid}';
-  static String _transactionJournalKey(String userId) => 'ot_transaction_journal_$userId';
-
-  static bool _isUserDataKey(String key, String userId) =>
-      key.startsWith('ot_${userId}_') ||
-      key.startsWith('ot_target_${userId}_') ||
-      key == 'ot_holidays_$userId' ||
-      key == _profileKey(userId) ||
-      key == _pendingKey(userId) ||
-      key == _photoPathKey(userId) ||
-      key == _pendingPhotoKey(userId);
-
-  static Future<void> _restorePreferenceValue(
-    SharedPreferences prefs,
-    String key,
-    dynamic value,
-  ) async {
-    bool saved;
-    if (value is String) {
-      saved = await prefs.setString(key, value);
-    } else if (value is bool) {
-      saved = await prefs.setBool(key, value);
-    } else if (value is int) {
-      saved = await prefs.setInt(key, value);
-    } else if (value is double) {
-      saved = await prefs.setDouble(key, value);
-    } else if (value is List && value.every((item) => item is String)) {
-      saved = await prefs.setStringList(key, List<String>.from(value));
-    } else {
-      throw StateError('Unsupported preference type during transaction recovery: $key');
-    }
-    if (!saved) throw StateError('Could not restore preference: $key');
-  }
-
-  static Future<void> _recoverTransactionJournal(
-    SharedPreferences prefs,
-    String userId,
-  ) async {
-    final journalKey = _transactionJournalKey(userId);
-    final raw = prefs.getString(journalKey);
-    if (raw == null) return;
-    final decoded = jsonDecode(raw);
-    if (decoded is! Map || decoded['state'] is! String || decoded['snapshot'] is! Map) {
-      throw FormatException('Transaction journal is malformed; original data retained');
-    }
-    if (decoded['state'] == 'committed') {
-      await prefs.remove(journalKey);
-      return;
-    }
-    if (decoded['state'] != 'pending') {
-      throw FormatException('Transaction journal state is unknown; original data retained');
-    }
-    final snapshot = Map<String, dynamic>.from(decoded['snapshot'] as Map);
-    final currentKeys = prefs.getKeys().where((key) => _isUserDataKey(key, userId)).toList();
-    for (final key in currentKeys) {
-      if (!snapshot.containsKey(key)) await prefs.remove(key);
-    }
-    for (final entry in snapshot.entries) {
-      await _restorePreferenceValue(prefs, entry.key, entry.value);
-    }
-    await prefs.remove(journalKey);
-  }
-
-  static Future<void> _beginTransactionJournal(
-    SharedPreferences prefs,
-    String userId,
-  ) async {
-    final snapshot = <String, dynamic>{};
-    for (final key in prefs.getKeys().where((key) => _isUserDataKey(key, userId))) {
-      snapshot[key] = prefs.get(key);
-    }
-    final saved = await prefs.setString(
-      _transactionJournalKey(userId),
-      jsonEncode(<String, dynamic>{'state': 'pending', 'snapshot': snapshot}),
-    );
-    if (!saved) throw StateError('Could not persist transaction recovery journal');
-  }
-
-
   static Future<void> initialize() async {
     if (_initialized) return;
 
@@ -181,26 +103,8 @@ class DatabaseService {
     _initialized = true;
   }
 
-  static Future<Map<String, dynamic>> _readQueue(
-    SharedPreferences prefs,
-    String userId,
-  ) async {
-    return PendingSyncQueue.decode(prefs.getString(_pendingKey(userId)));
-  }
-
-  static Future<void> _writeQueue(
-    SharedPreferences prefs,
-    Map<String, dynamic> queue,
-    String userId,
-  ) async {
-    if (queue.isEmpty) {
-      final removed = await prefs.remove(_pendingKey(userId));
-      if (!removed) throw StateError('Could not persist empty pending sync queue');
-    } else {
-      final saved = await prefs.setString(_pendingKey(userId), jsonEncode(queue));
-      if (!saved) throw StateError('Could not persist pending sync operations');
-    }
-  }
+  static final LocalQueueTransactionStore _queueStore =
+      LocalQueueTransactionStore();
 
   static Future<T> _withQueueLock<T>(
     Future<T> Function(
@@ -213,41 +117,10 @@ class DatabaseService {
     if (operationUid == null) {
       return Future<T>.error(StateError('No authenticated account'));
     }
-    final completer = Completer<T>();
-    _queueLock = _queueLock.then((_) async {
-      try {
-        final prefs = await SharedPreferences.getInstance();
-        await _recoverTransactionJournal(prefs, operationUid);
-        await _beginTransactionJournal(prefs, operationUid);
-        try {
-          final queue = await _readQueue(prefs, operationUid);
-          final result = await action(queue, prefs);
-          await _writeQueue(prefs, queue, operationUid);
-          final journalKey = _transactionJournalKey(operationUid);
-          final journal = jsonDecode(prefs.getString(journalKey)!) as Map;
-          journal['state'] = 'committed';
-          final committed = await prefs.setString(journalKey, jsonEncode(journal));
-          if (!committed) throw StateError('Could not mark local transaction committed');
-          // A leftover committed journal is safe: recovery only removes it.
-          await prefs.remove(journalKey);
-          completer.complete(result);
-        } catch (error, stackTrace) {
-          try {
-            await _recoverTransactionJournal(prefs, operationUid);
-          } catch (recoveryError) {
-            completer.completeError(
-              StateError('Local transaction failed and recovery is required: $recoveryError'),
-              stackTrace,
-            );
-            return;
-          }
-          completer.completeError(error, stackTrace);
-        }
-      } catch (error, stackTrace) {
-        completer.completeError(error, stackTrace);
-      }
-    });
-    return completer.future;
+    return _queueStore.withLock<T>(
+      userId: operationUid,
+      action: action,
+    );
   }
 
   static Future<bool> _hasPendingPrefix(
