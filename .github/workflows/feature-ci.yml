@@ -98,9 +98,9 @@ jobs:
           test -f android/settings.gradle
           test -f android/app/build.gradle
           grep -F 'applicationId "com.otdiary.app"' android/app/build.gradle
-          grep -F 'versionName "2.2.3.2"' android/app/build.gradle
+          grep -F 'versionName "2.2.4"' android/app/build.gradle
           grep -F 'versionCode 8' android/app/build.gradle
-          grep -F 'version: 2.2.3.2+8' pubspec.yaml
+          grep -F 'version: 2.2.4+8' pubspec.yaml
           grep -F 'targetSdkVersion 36' android/app/build.gradle
 
       - name: Get dependencies
