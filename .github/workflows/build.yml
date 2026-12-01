@@ -210,7 +210,11 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      # Pull requests validate the build and retain an explicitly unsigned
+      # test artifact. Production signing remains a hard gate for branch
+      # releases and manual release runs; it is never silently bypassed.
       - name: Production release gate
+        if: github.event_name != 'pull_request'
         shell: bash
         run: |
           set -euo pipefail
