@@ -55,4 +55,4 @@ OT ও Profile প্রথমে local cache-এ সেভ হয় এবং pen
 
 ## Version
 
-`2.2.3.2+8`
+`2.2.4+8`
