@@ -284,6 +284,17 @@ jobs:
       - name: Resolve Flutter dependencies from committed lockfile
         run: flutter pub get --enforce-lockfile
 
+      - name: Generate launcher icons for integration-test APK
+        run: dart run flutter_launcher_icons
+
+      - name: Verify launcher icon resources
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f android/app/src/main/res/mipmap-mdpi/ic_launcher.png
+          test -f android/app/src/main/res/mipmap-hdpi/ic_launcher.png
+          test -f android/app/src/main/res/mipmap-xhdpi/ic_launcher.png
+
       - name: Run DatabaseService tests on Android against Firebase emulators
         uses: reactivecircus/android-emulator-runner@v2
         env:
