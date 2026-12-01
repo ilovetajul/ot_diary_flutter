@@ -3,7 +3,45 @@ import 'package:ot_diary/utils/ot_backup_merger.dart';
 
 void main() {
   group('OtBackupMerger', () {
-    test('uses cloud data as authoritative and overlays pending edits', () {
+    test('cloud values win while local cache fills missing days', () {
+      final result = OtBackupMerger.merge(
+        cloudOt: {
+          '2026_12': {'1': 2.0, '2': 3.0},
+          '2026_02': {'29': 5.0},
+        },
+        localOt: {
+          '2026_12': {'1': 8.0, '3': 4.0},
+          '2026_11': {'4': 6.0},
+        },
+        pendingQueue: {},
+        userId: 'user-a',
+      );
+
+      expect(result, {
+        '2026_12': {'1': 2.0, '2': 3.0, '3': 4.0},
+        '2026_11': {'4': 6.0},
+        '2026_02': {'29': 5.0},
+      });
+    });
+
+    test('offline local cache is used when cloud data is unavailable', () {
+      final result = OtBackupMerger.merge(
+        cloudOt: null,
+        localOt: {
+          '2026_11': {'1': 2.5},
+          '2026_12': {'4': 6.0},
+        },
+        pendingQueue: {},
+        userId: 'user-a',
+      );
+
+      expect(result, {
+        '2026_11': {'1': 2.5},
+        '2026_12': {'4': 6.0},
+      });
+    });
+
+    test('pending edits and deletions override cloud and local data', () {
       final result = OtBackupMerger.merge(
         cloudOt: {
           '2026_12': {'1': 2.0, '2': 3.0, '3': 4.0},
@@ -26,83 +64,87 @@ void main() {
           },
         },
         userId: 'user-a',
-        cloudReadSucceeded: true,
       );
 
       expect(result, {
-        '2026_12': {'1': 8.0, '3': 4.0},
+        '2026_12': {'1': 8.0, '3': 4.0, '4': 5.0},
       });
     });
 
-    test('falls back to local cache when cloud is unavailable', () {
+    test('setIfAbsent fills a missing day but never overwrites cloud data', () {
       final result = OtBackupMerger.merge(
-        cloudOt: null,
-        localOt: {
-          '2026_11': {'1': 2.5},
-          '2026_12': {'4': 6.0},
+        cloudOt: {
+          '2026_12': {'1': 6.5},
         },
-        pendingQueue: {
-          'users/user-a/ot/2026_12/4': {
-            'operation': 'remove',
-            'value': null,
-          },
-          'users/user-a/ot/2026_12/5': {
-            'operation': 'set',
-            'value': 7.5,
-          },
-        },
-        userId: 'user-a',
-        cloudReadSucceeded: false,
-      );
-
-      expect(result, {
-        '2026_11': {'1': 2.5},
-        '2026_12': {'5': 7.5},
-      });
-    });
-
-    test('does not export malformed operations or invalid hours', () {
-      final result = OtBackupMerger.merge(
-        cloudOt: {},
         localOt: {},
         pendingQueue: {
           'users/user-a/ot/2026_12/1': {
-            'operation': 'set',
-            'value': double.nan,
+            'operation': 'setIfAbsent',
+            'value': 4.0,
           },
           'users/user-a/ot/2026_12/2': {
-            'operation': 'set',
-            'value': 25,
-          },
-          'users/user-a/ot/2026_12/3': 'malformed',
-          'users/user-a/ot/2026_12/32': {
-            'operation': 'set',
-            'value': 2,
+            'operation': 'setIfAbsent',
+            'value': 5.0,
           },
         },
         userId: 'user-a',
-        cloudReadSucceeded: true,
       );
 
-      expect(result, isEmpty);
+      expect(result, {
+        '2026_12': {'1': 6.5, '2': 5.0},
+      });
     });
 
-    test('ignores paths outside OT month/day entries', () {
+    test('month-level pending deletion removes that month', () {
       final result = OtBackupMerger.merge(
-        cloudOt: {},
+        cloudOt: {
+          '2026_11': {'1': 2.0},
+          '2026_12': {'2': 3.0},
+        },
         localOt: {},
         pendingQueue: {
-          'users/user-a/profile': {
-            'operation': 'set',
-            'value': {'name': 'Example'},
-          },
-          'users/user-a/ot/2026_12': {
+          'users/user-a/ot/2026_11': {
             'operation': 'remove',
             'value': null,
           },
         },
         userId: 'user-a',
-        cloudReadSucceeded: true,
+      );
+
+      expect(result, {
+        '2026_12': {'2': 3.0},
+      });
+    });
+
+    test('rejects malformed pending values and ignores invalid dates', () {
+      expect(
+        () => OtBackupMerger.merge(
+          cloudOt: {},
+          localOt: {},
+          pendingQueue: {
+            'users/user-a/ot/2026_12/1': {
+              'operation': 'set',
+              'value': double.nan,
+            },
+          },
+          userId: 'user-a',
+        ),
+        throwsFormatException,
+      );
+
+      final result = OtBackupMerger.merge(
+        cloudOt: {
+          '2026_13': {'1': 2.0},
+          '2026_02': {'30': 3.0},
+        },
+        localOt: {},
+        pendingQueue: {
+          'users/user-a/ot/2026_02/30': {
+            'operation': 'set',
+            'value': 4.0,
+          },
+        },
+        userId: 'user-a',
       );
 
       expect(result, isEmpty);
