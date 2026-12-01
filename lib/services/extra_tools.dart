@@ -712,10 +712,10 @@ class ExtraTools {
                 int.parse(parts[0].split('_')[1]),
                 day,
               ) ||
-              !['set', 'remove'].contains(operation)) {
+              !['set', 'setIfAbsent', 'remove'].contains(operation)) {
             throw const FormatException('Invalid pending OT operation');
           }
-          if (operation == 'set') {
+          if (operation != 'remove') {
             final hours = double.tryParse('$value');
             if (hours == null || !OtEntryValidator.isValidHours(hours) || hours <= 0) {
               throw const FormatException('Invalid pending OT hours');
