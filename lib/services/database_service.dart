@@ -17,6 +17,7 @@ import '../utils/pending_sync_queue.dart';
 import '../utils/restore_item_result.dart';
 import '../utils/local_queue_transaction_store.dart';
 import '../utils/ot_restore_reconciler.dart';
+import '../utils/ot_backup_merger.dart';
 
 class CloudSettingReadResult {
   const CloudSettingReadResult({
@@ -983,30 +984,79 @@ class DatabaseService {
   static Future<Map<String, dynamic>> exportAllData() async {
     final userId = _auth.currentUser?.uid;
     if (userId == null) return <String, dynamic>{};
+
     final profile = await getProfile();
     if (_auth.currentUser?.uid != userId) throw StateError('Account changed');
+
     final prefs = await SharedPreferences.getInstance();
+    final localOt = <String, Map<String, dynamic>>{};
+    final cachePrefix = 'ot_${userId}_';
+    for (final key in prefs.getKeys()) {
+      if (!key.startsWith(cachePrefix)) continue;
+      final monthKey = key.substring(cachePrefix.length);
+      if (!RegExp(r'^\d{4}_(0[1-9]|1[0-2])$').hasMatch(monthKey)) continue;
+      final raw = prefs.getString(key);
+      if (raw == null) continue;
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          final parts = monthKey.split('_');
+          final year = int.parse(parts[0]);
+          final month = int.parse(parts[1]);
+          final normalized = OtCacheCodec.decodeHours(
+            decoded,
+            year: year,
+            month: month,
+          );
+          localOt[monthKey] = OtCacheCodec.encodeHours(normalized);
+        }
+      } catch (_) {
+        // Keep other valid months in the backup when one cache entry is corrupt.
+      }
+    }
+
+    final pendingQueue = await _withQueueLock<Map<String, dynamic>>(
+      (queue, preferences) async => Map<String, dynamic>.from(queue),
+      userId: userId,
+    );
+    if (_auth.currentUser?.uid != userId) throw StateError('Account changed');
+
     Map<String, dynamic> cloudUser = <String, dynamic>{};
+    var cloudReadSucceeded = false;
+    var exportWarning = '';
     if (_connected) {
       try {
-        final snapshot = await _db
-            .ref('users/$userId')
-            .get()
-            .timeout(const Duration(seconds: 6));
+        final snapshot = await _db.ref('users/$userId').get();
         if (_auth.currentUser?.uid != userId) throw StateError('Account changed');
         if (snapshot.exists && snapshot.value is Map) {
           cloudUser = Map<String, dynamic>.from(snapshot.value as Map);
         }
-      } catch (_) {
+        cloudReadSucceeded = true;
+      } catch (error) {
         if (_auth.currentUser?.uid != userId) throw StateError('Account changed');
+        exportWarning = 'Cloud data could not be confirmed; local cache was used.';
       }
+    } else {
+      exportWarning = 'Device is offline; local cached OT data was exported.';
     }
-    final ot = cloudUser['ot'] ?? <String, dynamic>{};
+
+    final ot = OtBackupMerger.merge(
+      cloudOt: cloudUser['ot'],
+      localOt: localOt,
+      pendingQueue: pendingQueue,
+      userId: userId,
+      cloudReadSucceeded: cloudReadSucceeded,
+    );
+    if (_auth.currentUser?.uid != userId) throw StateError('Account changed');
+
     return <String, dynamic>{
       'profile': profile?.toMap(),
       'ot': ot,
       'exportedAt': DateTime.now().toIso8601String(),
-      'offlineCacheAvailable': prefs.getString(_profileKey(userId)) != null,
+      'offlineCacheAvailable': prefs.getString(_profileKey(userId)) != null ||
+          localOt.isNotEmpty,
+      'otSource': cloudReadSucceeded ? 'cloud_with_pending_changes' : 'local_cache',
+      'exportWarnings': exportWarning.isEmpty ? <String>[] : <String>[exportWarning],
     };
   }
 
