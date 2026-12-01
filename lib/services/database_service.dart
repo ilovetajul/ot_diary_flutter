@@ -780,7 +780,7 @@ class DatabaseService {
           outcome = const RestoreItemResult(skipped: true);
           return;
         }
-        final pendingHours = double.tryParse('\${pending['value']}');
+        final pendingHours = double.tryParse(pending['value'].toString());
         if (pendingHours == null || !pendingHours.isFinite || pendingHours <= 0 || pendingHours > 24) {
           throw StateError('Pending OT restore value is invalid; preserve the queue and recover before restore');
         }
