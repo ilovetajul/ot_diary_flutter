@@ -142,10 +142,15 @@ class DatabaseService {
   }) async {
     final operationUid = userId ?? _auth.currentUser?.uid;
     if (operationUid == null) return <String, dynamic>{};
-    return _withQueueLock<Map<String, dynamic>>(
-      (queue, prefs) async => Map<String, dynamic>.from(queue),
-      userId: operationUid,
-    );
+    if (_auth.currentUser?.uid != operationUid) {
+      throw StateError('Account changed');
+    }
+    return _withQueueLock<Map<String, dynamic>>((queue, prefs) async {
+      if (_auth.currentUser?.uid != operationUid) {
+        throw StateError('Account changed');
+      }
+      return Map<String, dynamic>.from(queue);
+    }, userId: operationUid);
   }
 
   static Future<void> syncPendingWrites({bool force = false}) async {
@@ -1021,7 +1026,7 @@ class DatabaseService {
             year: year,
             month: month,
           );
-          localOt[monthKey] = normalized;
+          localOt[monthKey] = normalized.map((day, hours) => MapEntry(day.toString(), hours));
         }
       } catch (_) {
         // Keep other valid months in the backup when one cache entry is corrupt.
