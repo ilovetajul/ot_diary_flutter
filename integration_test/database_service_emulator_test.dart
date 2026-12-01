@@ -341,8 +341,7 @@ void main() {
       final pendingB = await DatabaseService.hasPendingChanges();
       return cloudB.value == 6.5 && !pendingB;
     }, 'second account queue synchronization');
-
-    expect((await dayA.get()).exists, isFalse);
+    expect((await dayB.get()).value, 6.5);
 
     await DatabaseService.onLogout();
     await FirebaseAuth.instance.signOut();
@@ -351,6 +350,8 @@ void main() {
       password: password,
     );
     expect(FirebaseAuth.instance.currentUser!.uid, uidA);
+    expect(await DatabaseService.hasPendingChanges(), isTrue);
+    expect((await dayA.get()).exists, isFalse);
 
     await DatabaseService.syncPendingWrites();
     await _waitUntil(() async {
@@ -362,6 +363,5 @@ void main() {
     final monthA = await DatabaseService.getMonthData(2026, 12);
     expect(monthA, containsPair(8, 5.5));
     expect(monthA.containsKey(9), isFalse);
-    expect((await dayB.get()).value, 6.5);
   });
 }
