@@ -12,6 +12,9 @@ import '../models/user_profile.dart';
 import '../utils/ot_entry_validator.dart';
 import '../utils/profile_photo_validator.dart';
 import '../utils/profile_restore_reconciler.dart';
+import '../utils/ot_cache_codec.dart';
+import '../utils/pending_sync_queue.dart';
+import '../utils/restore_item_result.dart';
 
 class CloudSettingReadResult {
   const CloudSettingReadResult({
@@ -178,63 +181,11 @@ class DatabaseService {
     _initialized = true;
   }
 
-  static Map<int, double> _decodeHours(
-    dynamic raw, {
-    int? year,
-    int? month,
-  }) {
-    final result = <int, double>{};
-    final entries = raw is Map
-        ? raw
-        : raw is List
-            ? raw.asMap()
-            : <dynamic, dynamic>{};
-    final lastDay = year != null &&
-            month != null &&
-            year >= 1900 &&
-            year <= 2100 &&
-            month >= 1 &&
-            month <= 12
-        ? DateTime(year, month + 1, 0).day
-        : 31;
-    entries.forEach((key, value) {
-      final day = int.tryParse(key.toString());
-      final hours = value is num
-          ? value.toDouble()
-          : double.tryParse(value?.toString() ?? '');
-      if (day != null &&
-          day >= 1 &&
-          day <= lastDay &&
-          hours != null &&
-          hours.isFinite &&
-          hours > 0 &&
-          hours <= 24) {
-        result[day] = hours;
-      }
-    });
-    return result;
-  }
-
-  static Map<String, dynamic> _encodeHours(Map<int, double> data) {
-    return data.map((key, value) => MapEntry(key.toString(), value));
-  }
-
   static Future<Map<String, dynamic>> _readQueue(
     SharedPreferences prefs,
     String userId,
   ) async {
-    final raw = prefs.getString(_pendingKey(userId));
-    if (raw == null || raw.isEmpty) return <String, dynamic>{};
-    try {
-      final decoded = jsonDecode(raw);
-      if (decoded is! Map) throw const FormatException('Queue root is not a map');
-      return Map<String, dynamic>.from(decoded);
-    } catch (error) {
-      // Never replace malformed pending data with an empty queue.
-      throw FormatException(
-        'Pending sync queue is malformed and the original data was preserved: $error',
-      );
-    }
+    return PendingSyncQueue.decode(prefs.getString(_pendingKey(userId)));
   }
 
   static Future<void> _writeQueue(
@@ -355,7 +306,7 @@ class DatabaseService {
           _syncError = 'Account changed during sync';
           break;
         }
-        if (!path.startsWith('users/$syncUid/')) {
+        if (!PendingSyncQueue.isOwnedPath(path, syncUid)) {
           failed = true;
           _syncError = 'Queued path is outside the signed-in UID';
           break;
@@ -391,7 +342,7 @@ class DatabaseService {
             throw StateError('Unknown pending operation');
           }
           await _withQueueLock<void>((latestQueue, prefs) async {
-            if (jsonEncode(latestQueue[path]) == jsonEncode(item)) {
+            if (PendingSyncQueue.sameOperation(latestQueue[path], item)) {
               latestQueue.remove(path);
             }
           }, userId: syncUid);
@@ -565,7 +516,7 @@ class DatabaseService {
   }
 
   /// Queue a UID-scoped settings write using the same durable offline queue.
-  static Future<void> queueUserSetting(
+  static Future<bool> queueUserSetting(
     String path, {
     Object? value,
     bool remove = false,
@@ -575,6 +526,7 @@ class DatabaseService {
     if (userId == null || !path.startsWith('users/$userId/settings/')) {
       throw StateError('Settings path is not scoped to the signed-in UID');
     }
+    var queued = false;
     await _withQueueLock<void>((queue, prefs) async {
       if (_auth.currentUser?.uid != userId) throw StateError('Account changed');
       if (!onlyIfAbsent || !queue.containsKey(path)) {
@@ -583,6 +535,7 @@ class DatabaseService {
           'value': remove ? null : value,
         };
         _queueRevision++;
+        queued = true;
       }
     }, userId: userId);
     if (_connected && _auth.currentUser?.uid == userId) {
@@ -590,6 +543,7 @@ class DatabaseService {
     } else {
       _syncStatus = 'waiting_to_sync';
     }
+    return queued;
   }
 
   /// Distinguishes a successful cloud read of a missing value from an
@@ -719,7 +673,7 @@ class DatabaseService {
     var local = <int, double>{};
     if (cachedRaw != null) {
       try {
-        local = _decodeHours(jsonDecode(cachedRaw), year: year, month: month);
+        local = OtCacheCodec.decodeHours(jsonDecode(cachedRaw), year: year, month: month);
       } catch (_) {}
     }
     final path = 'users/$userId/ot/$key';
@@ -728,17 +682,17 @@ class DatabaseService {
       try {
         final snapshot = await _db.ref(path).get().timeout(const Duration(seconds: 6));
         if (_auth.currentUser?.uid != userId) return <int, double>{};
-        final cloud = _decodeHours(snapshot.value, year: year, month: month);
+        final cloud = OtCacheCodec.decodeHours(snapshot.value, year: year, month: month);
         return await _withQueueLock<Map<int, double>>((queue, preferences) async {
           if (queue.keys.any((p) => p == path || p.startsWith('$path/'))) {
             final latest = preferences.getString(_cacheKey(key, userId));
             return latest == null
                 ? <int, double>{}
-                : _decodeHours(jsonDecode(latest), year: year, month: month);
+                : OtCacheCodec.decodeHours(jsonDecode(latest), year: year, month: month);
           }
           final saved = await preferences.setString(
             _cacheKey(key, userId),
-            jsonEncode(_encodeHours(cloud)),
+            jsonEncode(OtCacheCodec.encodeHours(cloud)),
           );
           if (!saved) throw StateError('Could not save month cache');
           return cloud;
@@ -790,9 +744,9 @@ class DatabaseService {
     }
   }
 
-  /// Restore one OT day without overwriting an existing cloud value.
-  /// Offline mode stores a UID-scoped setIfAbsent operation in the durable queue.
-  static Future<bool> queueRestoreMissingOTDay(
+  /// Restore one OT day without replacing a queued user edit or deletion.
+  /// Offline restore is durable and reconciled when the account reconnects.
+  static Future<RestoreItemResult> queueRestoreMissingOTDay(
     int year,
     int month,
     int day,
@@ -800,47 +754,75 @@ class DatabaseService {
   ) async {
     final userId = _auth.currentUser?.uid;
     if (userId == null) throw StateError('No authenticated account');
-    if (_auth.currentUser?.uid != userId) throw StateError('Account changed');
     OtEntryValidator.validate(year, month, day, backupHours);
     if (backupHours <= 0) throw ArgumentError('Restore OT must be greater than zero');
 
     final key = _monthKey(year, month);
     final cacheKey = _cacheKey(key, userId);
     final path = 'users/$userId/ot/$key/$day';
-    var queued = false;
+    var outcome = const RestoreItemResult();
     await _withQueueLock<void>((queue, prefs) async {
       if (_auth.currentUser?.uid != userId) throw StateError('Account changed');
       final raw = prefs.getString(cacheKey);
       Map<int, double> local = <int, double>{};
       if (raw != null) {
         try {
-          local = _decodeHours(jsonDecode(raw), year: year, month: month);
+          local = OtCacheCodec.decodeHours(jsonDecode(raw), year: year, month: month);
         } catch (_) {
           throw StateError('Local OT cache is malformed; preserve it and recover before restore');
         }
       }
+
       final localValue = local[day];
+      if (queue.containsKey(path)) {
+        final pending = queue[path];
+        if (pending is! Map || pending['operation'] != 'setIfAbsent') {
+          outcome = const RestoreItemResult(skipped: true);
+          return;
+        }
+        final pendingHours = double.tryParse('\${pending['value']}');
+        if (pendingHours == null || !pendingHours.isFinite || pendingHours <= 0 || pendingHours > 24) {
+          throw StateError('Pending OT restore value is invalid; preserve the queue and recover before restore');
+        }
+        var cached = false;
+        if (localValue == null) {
+          local[day] = pendingHours;
+          final saved = await prefs.setString(cacheKey, jsonEncode(OtCacheCodec.encodeHours(local)));
+          if (!saved) throw StateError('Could not recover pending restored OT cache');
+          cached = true;
+        }
+        outcome = RestoreItemResult(
+          restored: cached,
+          queued: true,
+          alreadyPresent: !cached,
+        );
+        return;
+      }
+
       final valueToQueue = localValue ?? backupHours;
+      var cached = false;
       if (localValue == null) {
         local[day] = backupHours;
-        final saved = await prefs.setString(cacheKey, jsonEncode(_encodeHours(local)));
+        final saved = await prefs.setString(cacheKey, jsonEncode(OtCacheCodec.encodeHours(local)));
         if (!saved) throw StateError('Could not save restored OT cache');
+        cached = true;
       }
-      // Never replace an already queued user edit or delete.
-      if (!queue.containsKey(path)) {
-        queue[path] = <String, dynamic>{
-          'operation': 'setIfAbsent',
-          'value': valueToQueue,
-        };
-        _queueRevision++;
-        queued = true;
-      }
+      queue[path] = <String, dynamic>{
+        'operation': 'setIfAbsent',
+        'value': valueToQueue,
+      };
+      _queueRevision++;
+      outcome = RestoreItemResult(
+        restored: cached,
+        queued: true,
+        alreadyPresent: !cached,
+      );
       if (!_connected) _syncStatus = 'waiting_to_sync';
     }, userId: userId);
     if (_connected && _auth.currentUser?.uid == userId) {
       unawaited(syncPendingWrites());
     }
-    return queued;
+    return outcome;
   }
 
   static Future<void> _reconcileRestoredProfileCache(String userId,String path,Object? queuedValue,Object? cloudValue) async {
@@ -858,35 +840,115 @@ class DatabaseService {
     },userId:userId);
   }
 
-  /// Restore only a missing field. Cloud wins when it already has a value.
-  /// Offline writes remain setIfAbsent and are reconciled after sync without
-  /// replacing a newer local edit.
-  static Future<bool> queueRestoreProfileField(String field,Object value) async {
-    const allowed={'name','idNo','basic','allowance','rate','email'};
-    if(!allowed.contains(field))throw ArgumentError.value(field,'field','Unsupported profile field');
-    final userId=_auth.currentUser?.uid;if(userId==null)throw StateError('No authenticated account');
-    final path='users/$userId/profile/$field';
-    var cloudReadable=false,cloudExists=false;Object? cloudValue;
-    if(_connected){
-      try{final snapshot=await _db.ref(path).get().timeout(const Duration(seconds:8));
-        if(_auth.currentUser?.uid!=userId)throw StateError('Account changed');
-        cloudReadable=true;cloudExists=snapshot.exists;cloudValue=snapshot.value;
-      }catch(error){if(_auth.currentUser?.uid!=userId)rethrow;if(_connected)throw StateError('Cannot verify existing cloud profile field $field: $error');}
+  /// Restore only a missing field. Existing cloud values win over backup data.
+  /// The result distinguishes a local restore from a queued cloud write.
+  static Future<RestoreItemResult> queueRestoreProfileField(
+    String field,
+    Object value,
+  ) async {
+    const allowed = {'name', 'idNo', 'basic', 'allowance', 'rate', 'email'};
+    if (!allowed.contains(field)) {
+      throw ArgumentError.value(field, 'field', 'Unsupported profile field');
     }
-    var restored=false;
-    await _withQueueLock<void>((queue,prefs) async {
-      if(_auth.currentUser?.uid!=userId)throw StateError('Account changed');
-      if(queue.containsKey(path))return;
-      final cacheKey=_profileKey(userId);final raw=prefs.getString(cacheKey);Map<String,dynamic> local={};
-      if(raw!=null&&raw.isNotEmpty){try{local=Map<String,dynamic>.from(jsonDecode(raw) as Map);}catch(_){throw StateError('Local profile cache is malformed; preserve it and recover before restore');}}
-      final current=local[field];final missing=current==null||(current is String&&current.trim().isEmpty);
-      if(cloudReadable&&cloudExists){if(missing&&cloudValue!=null){local[field]=cloudValue;if(!await prefs.setString(cacheKey,jsonEncode(local)))throw StateError('Could not cache cloud profile field');}return;}
-      final queuedValue=missing?value:current;
-      if(missing){local[field]=value;if(!await prefs.setString(cacheKey,jsonEncode(local)))throw StateError('Could not save restored profile cache');}
-      queue[path]={'operation':'setIfAbsent','value':queuedValue};_queueRevision++;restored=true;if(!_connected)_syncStatus='waiting_to_sync';
-    },userId:userId);
-    if(_connected&&_auth.currentUser?.uid==userId)unawaited(syncPendingWrites());
-    return restored;
+    final userId = _auth.currentUser?.uid;
+    if (userId == null) throw StateError('No authenticated account');
+    final path = 'users/$userId/profile/$field';
+
+    var cloudReadable = false;
+    var cloudExists = false;
+    Object? cloudValue;
+    if (_connected) {
+      try {
+        final snapshot = await _db.ref(path).get().timeout(const Duration(seconds: 8));
+        if (_auth.currentUser?.uid != userId) throw StateError('Account changed');
+        cloudReadable = true;
+        cloudExists = snapshot.exists;
+        cloudValue = snapshot.value;
+      } catch (error) {
+        if (_auth.currentUser?.uid != userId) rethrow;
+        if (_connected) {
+          throw StateError('Cannot verify existing cloud profile field $field: $error');
+        }
+      }
+    }
+
+    var outcome = const RestoreItemResult();
+    await _withQueueLock<void>((queue, prefs) async {
+      if (_auth.currentUser?.uid != userId) throw StateError('Account changed');
+      final cacheKey = _profileKey(userId);
+      final raw = prefs.getString(cacheKey);
+      Map<String, dynamic> local = {};
+      if (raw != null && raw.isNotEmpty) {
+        try {
+          local = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+        } catch (_) {
+          throw StateError('Local profile cache is malformed; preserve it and recover before restore');
+        }
+      }
+
+      final current = local[field];
+      final missing = current == null || (current is String && current.trim().isEmpty);
+      if (queue.containsKey(path)) {
+        final pending = queue[path];
+        if (pending is! Map || pending['operation'] != 'setIfAbsent') {
+          outcome = const RestoreItemResult(skipped: true);
+          return;
+        }
+        final pendingValue = pending['value'];
+        var cached = false;
+        if (missing && pendingValue != null) {
+          local[field] = pendingValue;
+          if (!await prefs.setString(cacheKey, jsonEncode(local))) {
+            throw StateError('Could not recover pending restored profile field $field');
+          }
+          cached = true;
+        }
+        outcome = RestoreItemResult(
+          restored: cached,
+          queued: true,
+          alreadyPresent: !cached,
+        );
+        return;
+      }
+
+      if (cloudReadable && cloudExists) {
+        if (missing && cloudValue != null) {
+          local[field] = cloudValue;
+          if (!await prefs.setString(cacheKey, jsonEncode(local))) {
+            throw StateError('Could not cache cloud profile field $field');
+          }
+          outcome = const RestoreItemResult(restored: true);
+        } else if (!missing) {
+          outcome = const RestoreItemResult(alreadyPresent: true);
+        } else {
+          outcome = const RestoreItemResult(skipped: true);
+        }
+        return;
+      }
+
+      final queuedValue = missing ? value : current;
+      var cached = false;
+      if (missing) {
+        local[field] = value;
+        if (!await prefs.setString(cacheKey, jsonEncode(local))) {
+          throw StateError('Could not save restored profile cache');
+        }
+        cached = true;
+      }
+      queue[path] = {'operation': 'setIfAbsent', 'value': queuedValue};
+      _queueRevision++;
+      outcome = RestoreItemResult(
+        restored: cached,
+        queued: true,
+        alreadyPresent: !cached,
+      );
+      if (!_connected) _syncStatus = 'waiting_to_sync';
+    }, userId: userId);
+
+    if (_connected && _auth.currentUser?.uid == userId) {
+      unawaited(syncPendingWrites());
+    }
+    return outcome;
   }
 
   static Future<void> resetMonth(int year, int month) async {
@@ -1045,7 +1107,7 @@ class DatabaseService {
 
     final key = _monthKey(year, month);
     return _db.ref('users/$uid/ot/$key').onValue.map(
-      (event) => _decodeHours(event.snapshot.value),
+      (event) => OtCacheCodec.decodeHours(event.snapshot.value),
     );
   }
 }
