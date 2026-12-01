@@ -116,6 +116,21 @@ void main() {
     };
     expect(() => ExtraTools.validatedBackup(backup, 'user1'), returnsNormally);
   });
+  test('backup accepts UID-owned set-if-absent OT restore operations', () {
+    final backup = <String, dynamic>{
+      'format': 'ot-diary-backup-v1',
+      'uid': 'user1',
+      'ot': <String, dynamic>{},
+      'pendingOperations': [
+        {
+          'path': 'users/user1/ot/2026_11/3',
+          'operation': 'setIfAbsent',
+          'value': 4.5,
+        },
+      ],
+    };
+    expect(() => ExtraTools.validatedBackup(backup, 'user1'), returnsNormally);
+  });
   test('backup rejects pending operation metadata from another UID', () {
     final backup = <String, dynamic>{
       'format': 'ot-diary-backup-v1',
