@@ -14,6 +14,7 @@ CRITICAL_FILES = {
     "lib/utils/profile_input_validator.dart": 90.0,
     "lib/utils/restore_summary.dart": 90.0,
     "lib/utils/local_queue_transaction_store.dart": 90.0,
+    "lib/utils/ot_restore_reconciler.dart": 90.0,
 }
 
 
