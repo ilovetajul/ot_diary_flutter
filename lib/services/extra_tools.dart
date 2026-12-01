@@ -12,6 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/user_profile.dart';
 import '../utils/ot_entry_validator.dart';
+import '../utils/ot_backup_merger.dart';
 import '../utils/profile_input_validator.dart';
 import '../utils/holiday_restore_reconciler.dart';
 import '../utils/restore_summary.dart';
@@ -341,7 +342,8 @@ class ExtraTools {
   static Future<Map<String, dynamic>> snapshot() async {
     final uid = account;
     final prefs = await SharedPreferences.getInstance();
-    final ot = <String, Map<String, double>>{};
+    final localOt = <String, Map<String, double>>{};
+    Object? cloudOt;
     final cloudTargets = <String, double>{};
     final cloudHolidays = <String>{};
     final cloudHolidayTombstones = <String>{};
@@ -362,13 +364,7 @@ class ExtraTools {
           if (cloudProfile is Map) {
             profile = _safeProfile(cloudProfile);
           }
-          final months = raw['ot'];
-          if (months is Map) {
-            for (final entry in months.entries) {
-              final key = '${entry.key}';
-              if (validMonth(key)) ot[key] = decodeDays(entry.value, key);
-            }
-          }
+          cloudOt = raw['ot'];
           final settings = raw['settings'];
           if (settings is Map) {
             final monthlyTargets = settings['monthlyTargets'];
@@ -418,7 +414,7 @@ class ExtraTools {
     }
 
     if (account != uid) throw StateError('Account changed');
-    // Add local months missing from cloud; cloud values remain the base.
+    // Keep validated local month caches separate; the merger applies cloud precedence.
     final prefix = 'ot_${uid}_';
     for (final key in prefs.getKeys().where((key) => key.startsWith(prefix))) {
       final month = key.substring(prefix.length);
@@ -426,10 +422,7 @@ class ExtraTools {
       final raw = prefs.getString(key);
       if (raw == null) continue;
       final decoded = decodeDays(jsonDecode(raw), month);
-      final combined = ot.putIfAbsent(month, () => <String, double>{});
-      for (final entry in decoded.entries) {
-        combined.putIfAbsent(entry.key, () => entry.value);
-      }
+      localOt[month] = decoded;
     }
     if (profile == null) {
       final cached = prefs.getString('profile_$uid');
@@ -441,13 +434,9 @@ class ExtraTools {
     // Preserve the exact durable queue in the backup, without credentials.
     // Its operations are also applied to the consolidated OT/profile data.
     final pendingOperations = <Map<String, dynamic>>[];
-    final rawQueue = prefs.getString('ot_pending_sync_$uid');
-    if (rawQueue != null && rawQueue.isNotEmpty) {
-      final decodedQueue = jsonDecode(rawQueue);
-      if (decodedQueue is! Map) {
-        throw const FormatException('Pending queue malformed; original queue preserved.');
-      }
-      for (final entry in decodedQueue.entries) {
+    final decodedQueue = await DatabaseService.pendingQueueSnapshot(userId: uid);
+    if (account != uid) throw StateError('Account changed');
+    for (final entry in decodedQueue.entries) {
         final path = '${entry.key}';
         if (!path.startsWith('users/$uid/')) {
           throw const FormatException('Pending queue contains a foreign account path.');
@@ -530,26 +519,17 @@ class ExtraTools {
           }
           continue;
         }
-        final pathPrefix = 'users/$uid/ot/';
-        if (!path.startsWith(pathPrefix)) continue;
-        final parts = path.substring(pathPrefix.length).split('/');
-        if (parts.isEmpty || !validMonth(parts.first)) continue;
-        if (parts.length == 1 && operation == 'remove') {
-          ot.remove(parts.first);
-        } else if (parts.length == 2) {
-          final month = ot.putIfAbsent(parts[0], () => <String, double>{});
-          if (operation == 'remove') {
-            month.remove(parts[1]);
-          } else if (operation == 'set') {
-            final decoded = decodeDays({parts[1]: item['value']}, parts[0]);
-            if (decoded.isEmpty) {
-              throw const FormatException('Pending OT value is invalid.');
-            }
-            month.addAll(decoded);
-          }
-        }
-      }
+        // OT queue entries are merged below by OtBackupMerger, including
+        // setIfAbsent semantics. Other operation types were handled above.
+        if (path.startsWith('users/$uid/ot/')) continue;
     }
+
+    final ot = OtBackupMerger.merge(
+      cloudOt: cloudOt,
+      localOt: localOt,
+      pendingQueue: decodedQueue,
+      userId: uid,
+    );
 
     final targets = Map<String, double>.from(cloudTargets);
     final targetPrefix = 'ot_target_${uid}_';
