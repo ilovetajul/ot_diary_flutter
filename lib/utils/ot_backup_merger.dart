@@ -8,7 +8,7 @@ import 'ot_entry_validator.dart';
 /// in queue order so unsynchronized edits and deletions are represented.
 class OtBackupMerger {
   static bool _validMonth(String value) =>
-      RegExp(r'^(19\\d{2}|20\\d{2}|21\\d{2})_(0[1-9]|1[0-2])$')
+      RegExp(r'^(19\d{2}|20\d{2}|21\d{2})_(0[1-9]|1[0-2])$')
           .hasMatch(value);
 
   static Map<String, Map<String, double>> merge({
