@@ -3,7 +3,7 @@ import 'package:ot_diary/utils/restore_summary.dart';
 
 void main() {
   test('uses zero defaults for optional restore outcome counters', () {
-    const summary = RestoreSummary(
+    final summary = RestoreSummary(
       otRecords: 0,
       targets: 0,
       holidays: 0,
