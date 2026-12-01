@@ -167,6 +167,84 @@ void main() {
       );
     });
 
+    test('restores every supported SharedPreferences value type', () async {
+      final snapshot = <String, dynamic>{
+        'profile_user-a': '{"name":"Snapshot"}',
+        'ot_user-a_2026_11': true,
+        'ot_target_user-a_2026_11': 120,
+        'ot_target_user-a_2026_12': 125.5,
+        'ot_holidays_user-a': ['2026_11_30', '2026_12_01'],
+        'ot_profile_photo_path_user-a': '/snapshot/avatar.jpg',
+        'ot_pending_profile_photo_user-a': '/snapshot/pending.png',
+      };
+
+      await preferences.setString('profile_user-a', '{"name":"Changed"}');
+      await preferences.setBool('ot_user-a_2026_11', false);
+      await preferences.setInt('ot_target_user-a_2026_11', 1);
+      await preferences.setDouble('ot_target_user-a_2026_12', 2.5);
+      await preferences.setStringList('ot_holidays_user-a', ['2026_12_31']);
+      await preferences.setString(
+        'ot_profile_photo_path_user-a',
+        '/changed/avatar.jpg',
+      );
+      await preferences.setString(
+        'ot_pending_profile_photo_user-a',
+        '/changed/pending.png',
+      );
+      await preferences.setString(
+        'ot_transaction_journal_user-a',
+        jsonEncode({'state': 'pending', 'snapshot': snapshot}),
+      );
+
+      await store.recoverTransactionJournal(preferences, 'user-a');
+
+      expect(preferences.getString('profile_user-a'), snapshot['profile_user-a']);
+      expect(preferences.getBool('ot_user-a_2026_11'), isTrue);
+      expect(preferences.getInt('ot_target_user-a_2026_11'), 120);
+      expect(preferences.getDouble('ot_target_user-a_2026_12'), 125.5);
+      expect(
+        preferences.getStringList('ot_holidays_user-a'),
+        ['2026_11_30', '2026_12_01'],
+      );
+      expect(
+        preferences.getString('ot_profile_photo_path_user-a'),
+        '/snapshot/avatar.jpg',
+      );
+      expect(
+        preferences.getString('ot_pending_profile_photo_user-a'),
+        '/snapshot/pending.png',
+      );
+    });
+
+    test('preserves a malformed or unknown-state journal for manual recovery',
+        () async {
+      await preferences.setString('profile_user-a', '{"name":"Keep"}');
+      await preferences.setString(
+        'ot_transaction_journal_user-a',
+        '{invalid json',
+      );
+
+      await expectLater(
+        store.recoverTransactionJournal(preferences, 'user-a'),
+        throwsA(isA<FormatException>()),
+      );
+      expect(preferences.getString('profile_user-a'), '{"name":"Keep"}');
+      expect(
+        preferences.getString('ot_transaction_journal_user-a'),
+        '{invalid json',
+      );
+
+      await preferences.setString(
+        'ot_transaction_journal_user-a',
+        jsonEncode({'state': 'unknown', 'snapshot': <String, dynamic>{}}),
+      );
+      await expectLater(
+        store.recoverTransactionJournal(preferences, 'user-a'),
+        throwsA(isA<FormatException>()),
+      );
+      expect(preferences.getString('profile_user-a'), '{"name":"Keep"}');
+    });
+
     test('removes a committed journal without rolling back committed data',
         () async {
       await preferences.setString('profile_user-a', '{"name":"Committed"}');
