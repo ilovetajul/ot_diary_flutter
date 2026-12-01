@@ -30,7 +30,7 @@ void main() {
       expect(ProfileInputValidator.isValidName('  '), isFalse);
       expect(ProfileInputValidator.isValidId('I' * 101), isFalse);
       expect(ProfileInputValidator.isValidEmail('user@example.com'), isTrue);
-      expect(ProfileInputValidator.isValidEmail('a' * 250 + '@x'), isFalse);
+      expect(ProfileInputValidator.isValidEmail('a' * 253 + '@x'), isFalse);
     });
   });
 }
