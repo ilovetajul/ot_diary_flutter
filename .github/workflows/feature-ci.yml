@@ -1,4 +1,4 @@
-name: OT Diary 2.2.3 — Production Readiness CI
+name: OT Diary 2.2.4 — Production Readiness CI
 
 on:
   push:
@@ -109,7 +109,7 @@ jobs:
       - name: Upload resolved Flutter dependency lockfile
         uses: actions/upload-artifact@v4
         with:
-          name: OT-Diary-2.2.3-pubspec-lock
+          name: OT-Diary-2.2.4-pubspec-lock
           path: pubspec.lock
           if-no-files-found: error
           retention-days: 14
@@ -135,13 +135,13 @@ jobs:
       - name: Upload Flutter coverage report
         uses: actions/upload-artifact@v4
         with:
-          name: OT-Diary-2.2.3-stability-coverage
+          name: OT-Diary-2.2.4-stability-coverage
           path: coverage/lcov.info
           if-no-files-found: error
           retention-days: 14
 
       - name: Enforce coverage floor and critical utility coverage
-        run: python3 tool/check_coverage.py coverage/lcov.info --minimum-total 15
+        run: python3 tool/check_coverage.py coverage/lcov.info --minimum-total 20
 
       - name: Verify Android embedding
         shell: bash
@@ -167,7 +167,7 @@ jobs:
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: OT-Diary-2.2.3-debug-apk
+          name: OT-Diary-2.2.4-debug-apk
           path: build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
           retention-days: 14
@@ -182,7 +182,7 @@ jobs:
       - name: Upload release-mode APK (unsigned test artifact)
         uses: actions/upload-artifact@v4
         with:
-          name: OT-Diary-2.2.3-release-mode-unsigned-test
+          name: OT-Diary-2.2.4-release-mode-unsigned-test
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
           retention-days: 14
@@ -201,8 +201,19 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Install Firebase Rules test dependencies
-        run: npm install --no-audit --no-fund
+      - name: Generate deterministic npm lockfile
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+
+      - name: Upload resolved npm dependency lockfile
+        uses: actions/upload-artifact@v4
+        with:
+          name: OT-Diary-2.2.4-package-lock
+          path: package-lock.json
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Install Firebase Rules dependencies from lockfile
+        run: npm ci --no-audit --no-fund
 
       - name: Run Realtime Database and Storage Rules Emulator tests
         run: npx firebase emulators:exec --project demo-otdiary --only database,storage "npm run test:rules"
