@@ -49,6 +49,52 @@ void main() {
       );
     });
 
+    test('preserves a malformed pending queue instead of clearing it',
+        () async {
+      const malformedQueue = '{not valid json';
+      await preferences.setString(
+        'ot_pending_sync_user-a',
+        malformedQueue,
+      );
+
+      await expectLater(
+        store.withLock<void>(
+          userId: 'user-a',
+          action: (queue, prefs) async {},
+        ),
+        throwsA(isA<FormatException>()),
+      );
+
+      expect(
+        preferences.getString('ot_pending_sync_user-a'),
+        malformedQueue,
+      );
+      expect(
+        preferences.getString('ot_transaction_journal_user-a'),
+        isNull,
+      );
+    });
+
+    test('removes an empty pending queue after a successful transaction',
+        () async {
+      await preferences.setString(
+        'ot_pending_sync_user-a',
+        '{"users/user-a/settings/old":{"operation":"remove"}}',
+      );
+
+      await store.withLock<void>(
+        userId: 'user-a',
+        action: (queue, prefs) async {
+          queue.clear();
+        },
+      );
+
+      expect(
+        preferences.getString('ot_pending_sync_user-a'),
+        isNull,
+      );
+    });
+
     test('rolls back preference changes when the transaction callback fails',
         () async {
       const originalProfile = '{"name":"Before"}';
