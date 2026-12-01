@@ -12,6 +12,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/user_profile.dart';
 import '../utils/ot_entry_validator.dart';
+import '../utils/profile_input_validator.dart';
+import '../utils/holiday_restore_reconciler.dart';
 import 'database_service.dart';
 
 class RestoreSummary {
@@ -806,8 +808,8 @@ class ExtraTools {
     }
     return result;
   }
-  // Online-only, non-destructive restore: server transactions fill absent days.
-  // Profile and avatar remain unchanged; profile metadata in backup is informational.
+  // Non-destructive restore fills absent OT and selected profile/settings fields.
+  // Existing values and tombstones are preserved; avatar bytes are not restored.
   static Future<RestoreSummary> restoreMissing(
     Map<String, dynamic> backup, {
     bool restoreOt = true,
@@ -973,9 +975,7 @@ class ExtraTools {
           throw StateError('Cannot verify existing cloud holiday $item');
         }
         if (cloud.exists) {
-          // true means already present; false is a deletion tombstone and must
-          // not be resurrected from an older backup.
-          if (cloud.value == true && values.add(item)) restoredHolidays++;
+          if (HolidayRestoreReconciler.applyCloudValue(values,item,cloudExists:true,cloudValue:cloud.value)) restoredHolidays++;
           continue;
         }
         // Local may exist while Cloud is missing; add an idempotent cloud
@@ -1007,11 +1007,9 @@ class ExtraTools {
             }
             safeValue = value;
           } else {
-            final value = double.tryParse('$rawValue');
-            final max = field == 'rate' ? 1000000.0 : 100000000.0;
-            if (value == null || !value.isFinite || value < 0 || value > max) {
-              continue;
-            }
+            final max = field == 'rate' ? ProfileInputValidator.maxOtRate : field == 'basic' ? ProfileInputValidator.maxBasicSalary : ProfileInputValidator.maxAllowance;
+            final value = ProfileInputValidator.parseNonNegativeFinite('$rawValue',max:max);
+            if (value == null) continue;
             safeValue = value;
           }
           if (await DatabaseService.queueRestoreProfileField(field, safeValue)) {

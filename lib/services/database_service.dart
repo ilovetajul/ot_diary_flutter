@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/user_profile.dart';
 import '../utils/ot_entry_validator.dart';
 import '../utils/profile_photo_validator.dart';
+import '../utils/profile_restore_reconciler.dart';
 
 class CloudSettingReadResult {
   const CloudSettingReadResult({
@@ -381,10 +382,11 @@ class DatabaseService {
           } else if (item['operation'] == 'set') {
             await reference.set(item['value']);
           } else if (item['operation'] == 'setIfAbsent') {
-            await reference.runTransaction((currentData) {
+            final result = await reference.runTransaction((currentData) {
               if (currentData != null) return Transaction.abort();
               return Transaction.success(item['value']);
             }, applyLocally: false);
+            await _reconcileRestoredProfileCache(syncUid,path,item['value'],result.snapshot.value);
           } else {
             throw StateError('Unknown pending operation');
           }
@@ -841,58 +843,50 @@ class DatabaseService {
     return queued;
   }
 
-  /// Queue a missing profile field without overwriting an existing cloud
-  /// field. Uses RTDB setIfAbsent transaction semantics and UID-owned cache.
-  static Future<bool> queueRestoreProfileField(
-    String field,
-    Object value,
-  ) async {
-    const allowed = <String>{
-      'name', 'idNo', 'basic', 'allowance', 'rate', 'email',
-    };
-    if (!allowed.contains(field)) {
-      throw ArgumentError.value(field, 'field', 'Unsupported profile field');
+  static Future<void> _reconcileRestoredProfileCache(String userId,String path,Object? queuedValue,Object? cloudValue) async {
+    const allowed={'name','idNo','basic','allowance','rate','email'};
+    final prefix='users/$userId/profile/';
+    if(!path.startsWith(prefix)||cloudValue==null)return;
+    final field=path.substring(prefix.length);if(!allowed.contains(field))return;
+    await _withQueueLock<void>((queue,prefs) async {
+      if(_auth.currentUser?.uid!=userId)return;
+      final raw=prefs.getString(_profileKey(userId));if(raw==null||raw.isEmpty)return;
+      final local=Map<String,dynamic>.from(jsonDecode(raw) as Map);
+      if(!ProfileRestoreReconciler.shouldAdoptCloudValue(cachedValue:local[field],queuedValue:queuedValue,cloudValue:cloudValue))return;
+      local[field]=cloudValue;
+      if(!await prefs.setString(_profileKey(userId),jsonEncode(local)))throw StateError('Could not reconcile restored profile cache');
+    },userId:userId);
+  }
+
+  /// Restore only a missing field. Cloud wins when it already has a value.
+  /// Offline writes remain setIfAbsent and are reconciled after sync without
+  /// replacing a newer local edit.
+  static Future<bool> queueRestoreProfileField(String field,Object value) async {
+    const allowed={'name','idNo','basic','allowance','rate','email'};
+    if(!allowed.contains(field))throw ArgumentError.value(field,'field','Unsupported profile field');
+    final userId=_auth.currentUser?.uid;if(userId==null)throw StateError('No authenticated account');
+    final path='users/$userId/profile/$field';
+    var cloudReadable=false,cloudExists=false;Object? cloudValue;
+    if(_connected){
+      try{final snapshot=await _db.ref(path).get().timeout(const Duration(seconds:8));
+        if(_auth.currentUser?.uid!=userId)throw StateError('Account changed');
+        cloudReadable=true;cloudExists=snapshot.exists;cloudValue=snapshot.value;
+      }catch(error){if(_auth.currentUser?.uid!=userId)rethrow;if(_connected)throw StateError('Cannot verify existing cloud profile field $field: $error');}
     }
-    final userId = _auth.currentUser?.uid;
-    if (userId == null) throw StateError('No authenticated account');
-    final path = 'users/$userId/profile/$field';
-    var queued = false;
-    await _withQueueLock<void>((queue, prefs) async {
-      if (_auth.currentUser?.uid != userId) throw StateError('Account changed');
-      final cacheKey = _profileKey(userId);
-      final raw = prefs.getString(cacheKey);
-      Map<String, dynamic> local = <String, dynamic>{};
-      if (raw != null && raw.isNotEmpty) {
-        try {
-          local = Map<String, dynamic>.from(jsonDecode(raw) as Map);
-        } catch (_) {
-          throw StateError('Local profile cache is malformed; preserve it and recover before restore');
-        }
-      }
-      final current = local[field];
-      final missingLocal = current == null ||
-          (current is String && current.trim().isEmpty);
-      final valueToQueue = missingLocal ? value : current;
-      if (missingLocal) {
-        local[field] = value;
-        final saved = await prefs.setString(cacheKey, jsonEncode(local));
-        if (!saved) throw StateError('Could not save restored profile cache');
-      }
-      // Do not replace an existing user edit already waiting in the queue.
-      if (!queue.containsKey(path)) {
-        queue[path] = <String, dynamic>{
-          'operation': 'setIfAbsent',
-          'value': valueToQueue,
-        };
-        _queueRevision++;
-        queued = true;
-      }
-      if (!_connected) _syncStatus = 'waiting_to_sync';
-    }, userId: userId);
-    if (_connected && _auth.currentUser?.uid == userId) {
-      unawaited(syncPendingWrites());
-    }
-    return queued;
+    var restored=false;
+    await _withQueueLock<void>((queue,prefs) async {
+      if(_auth.currentUser?.uid!=userId)throw StateError('Account changed');
+      if(queue.containsKey(path))return;
+      final cacheKey=_profileKey(userId);final raw=prefs.getString(cacheKey);Map<String,dynamic> local={};
+      if(raw!=null&&raw.isNotEmpty){try{local=Map<String,dynamic>.from(jsonDecode(raw) as Map);}catch(_){throw StateError('Local profile cache is malformed; preserve it and recover before restore');}}
+      final current=local[field];final missing=current==null||(current is String&&current.trim().isEmpty);
+      if(cloudReadable&&cloudExists){if(missing&&cloudValue!=null){local[field]=cloudValue;if(!await prefs.setString(cacheKey,jsonEncode(local)))throw StateError('Could not cache cloud profile field');}return;}
+      final queuedValue=missing?value:current;
+      if(missing){local[field]=value;if(!await prefs.setString(cacheKey,jsonEncode(local)))throw StateError('Could not save restored profile cache');restored=true;}
+      queue[path]={'operation':'setIfAbsent','value':queuedValue};_queueRevision++;if(!_connected)_syncStatus='waiting_to_sync';
+    },userId:userId);
+    if(_connected&&_auth.currentUser?.uid==userId)unawaited(syncPendingWrites());
+    return restored;
   }
 
   static Future<void> resetMonth(int year, int month) async {

@@ -111,7 +111,8 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
 
   Future<void> _register() async {
     if (_loading) return;
-    if (_regName.text.trim().isEmpty ||
+    if (!ProfileInputValidator.isValidName(_regName.text) ||
+        !ProfileInputValidator.isValidId(_regId.text) ||
         _regEmail.text.trim().isEmpty ||
         _regPass.text.isEmpty) {
       setState(() => _err = 'সব তথ্য পূরণ করুন');
@@ -122,15 +123,15 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
       return;
     }
     final email = _regEmail.text.trim();
-    if (!email.contains('@') || email.startsWith('@') || email.endsWith('@')) {
+    if (!ProfileInputValidator.isValidEmail(email)) {
       setState(() => _err = 'সঠিক ইমেইল ঠিকানা দিন');
       return;
     }
-    final basic = ProfileInputValidator.parseNonNegativeFinite(_regBasic.text);
-    final allowance = ProfileInputValidator.parseNonNegativeFinite(_regAllow.text);
-    final rate = ProfileInputValidator.parseNonNegativeFinite(_regRate.text);
+    final basic = ProfileInputValidator.parseNonNegativeFinite(_regBasic.text,max: ProfileInputValidator.maxBasicSalary);
+    final allowance = ProfileInputValidator.parseNonNegativeFinite(_regAllow.text,max: ProfileInputValidator.maxAllowance);
+    final rate = ProfileInputValidator.parseNonNegativeFinite(_regRate.text,max: ProfileInputValidator.maxOtRate);
     if (basic == null || allowance == null || rate == null) {
-      setState(() => _err = 'Basic Salary, Allowance ও OT Rate-এ বৈধ শূন্য বা ধনাত্মক সংখ্যা দিন');
+      setState(() => _err = 'বেতন ও OT Rate-এর সংখ্যা Firebase-এর অনুমোদিত সীমার মধ্যে দিন');
       return;
     }
 
