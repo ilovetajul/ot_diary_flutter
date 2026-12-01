@@ -157,6 +157,8 @@ void main() {
     final cached = jsonDecode(cachedRaw!) as Map;
     expect(cached['3'], 6.5);
     expect((await cloudDayRef.get()).value, 6.5);
+  });
+
   testWidgets('exports offline cache and queued changes in a safe backup',
       (tester) async {
     final monthRef = database.ref('users/$userId/ot/2026_12');
@@ -235,12 +237,12 @@ void main() {
       final holiday = await database
           .ref('users/$userId/settings/holidays/2026_12/2026_12_25')
           .get();
+      final pendingChanges = await DatabaseService.hasPendingChanges();
       return dayFour.value == 7.5 &&
           !dayFive.exists &&
           target.value == 130 &&
           holiday.value == true &&
-          !await DatabaseService.hasPendingChanges();
+          !pendingChanges;
     }, 'all backup-test pending operations to synchronize');
-  });
   });
 }
