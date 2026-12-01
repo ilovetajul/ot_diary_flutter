@@ -135,6 +135,19 @@ class DatabaseService {
     }, userId: userId);
   }
 
+  /// Returns a validated, UID-scoped queue snapshot under the same lock
+  /// used by queue mutations. Malformed queues are preserved and rejected.
+  static Future<Map<String, dynamic>> pendingQueueSnapshot({
+    String? userId,
+  }) async {
+    final operationUid = userId ?? _auth.currentUser?.uid;
+    if (operationUid == null) return <String, dynamic>{};
+    return _withQueueLock<Map<String, dynamic>>(
+      (queue, prefs) async => Map<String, dynamic>.from(queue),
+      userId: operationUid,
+    );
+  }
+
   static Future<void> syncPendingWrites({bool force = false}) async {
     final syncUid = _auth.currentUser?.uid;
     if (syncUid == null) {
@@ -989,7 +1002,7 @@ class DatabaseService {
     if (_auth.currentUser?.uid != userId) throw StateError('Account changed');
 
     final prefs = await SharedPreferences.getInstance();
-    final localOt = <String, Map<String, dynamic>>{};
+    final localOt = <String, Map<String, double>>{};
     final cachePrefix = 'ot_${userId}_';
     for (final key in prefs.getKeys()) {
       if (!key.startsWith(cachePrefix)) continue;
@@ -1008,7 +1021,7 @@ class DatabaseService {
             year: year,
             month: month,
           );
-          localOt[monthKey] = OtCacheCodec.encodeHours(normalized);
+          localOt[monthKey] = normalized;
         }
       } catch (_) {
         // Keep other valid months in the backup when one cache entry is corrupt.
@@ -1026,7 +1039,7 @@ class DatabaseService {
     var exportWarning = '';
     if (_connected) {
       try {
-        final snapshot = await _db.ref('users/$userId').get();
+        final snapshot = await _db.ref('users/$userId').get().timeout(const Duration(seconds: 8));
         if (_auth.currentUser?.uid != userId) throw StateError('Account changed');
         if (snapshot.exists && snapshot.value is Map) {
           cloudUser = Map<String, dynamic>.from(snapshot.value as Map);
@@ -1045,7 +1058,6 @@ class DatabaseService {
       localOt: localOt,
       pendingQueue: pendingQueue,
       userId: userId,
-      cloudReadSucceeded: cloudReadSucceeded,
     );
     if (_auth.currentUser?.uid != userId) throw StateError('Account changed');
 
