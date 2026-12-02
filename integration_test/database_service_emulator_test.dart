@@ -454,6 +454,73 @@ void main() {
     expect((await cloudOtDay.get()).value, 4.5);
   });
 
+  testWidgets(
+      'reconciles offline monthly target and holiday caches when cloud wins',
+      (tester) async {
+    final cloudTarget =
+        database.ref('users/$userId/settings/monthlyTargets/2027_02');
+    final cloudHoliday = database
+        .ref('users/$userId/settings/holidays/2027_02/2027_02_05');
+    await cloudTarget.set(150);
+    await cloudHoliday.set(false);
+
+    await preferences.setDouble('ot_target_${userId}_2027_02', 120);
+    await preferences.setStringList('ot_holidays_$userId', []);
+
+    database.goOffline();
+    await _waitUntil(
+      () async => !DatabaseService.isOnline,
+      'Realtime Database offline state before settings restore',
+    );
+
+    final summary = await ExtraTools.restoreMissing({
+      'format': 'ot-diary-backup-v1',
+      'uid': userId,
+      'complete': false,
+      'status': 'PARTIAL',
+      'profile': <String, dynamic>{},
+      'ot': <String, dynamic>{},
+      'targets': {'2027_02': 100},
+      'holidays': ['2027_02_05'],
+      'pendingOperations': <Map<String, dynamic>>[],
+    });
+
+    expect(summary.queuedForSync, 2);
+    expect(summary.pendingSync, isTrue);
+    expect(preferences.getDouble('ot_target_${userId}_2027_02'), 120);
+    expect(
+      preferences.getStringList('ot_holidays_$userId'),
+      contains('2027_02_05'),
+    );
+
+    database.goOnline();
+    await _waitUntil(
+      () async => DatabaseService.isOnline,
+      'Realtime Database reconnection after settings restore',
+    );
+    await _waitUntil(() async {
+      final target = await cloudTarget.get();
+      final holiday = await cloudHoliday.get();
+      final localTarget =
+          preferences.getDouble('ot_target_${userId}_2027_02');
+      final localHolidays =
+          preferences.getStringList('ot_holidays_$userId') ?? <String>[];
+      return target.value == 150 &&
+          holiday.value == false &&
+          localTarget == 150 &&
+          !localHolidays.contains('2027_02_05') &&
+          !await DatabaseService.hasPendingChanges();
+    }, 'cloud-wins target and holiday cache reconciliation');
+
+    expect((await cloudTarget.get()).value, 150);
+    expect((await cloudHoliday.get()).value, false);
+    expect(preferences.getDouble('ot_target_${userId}_2027_02'), 150);
+    expect(
+      preferences.getStringList('ot_holidays_$userId'),
+      isNot(contains('2027_02_05')),
+    );
+  });
+
   testWidgets('isolates offline OT queues when switching Firebase accounts',
       (tester) async {
     const password = 'TestPass123!';
