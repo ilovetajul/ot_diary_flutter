@@ -8,9 +8,9 @@ import 'package:integration_test/integration_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:ot_diary/firebase_options.dart';
+import 'package:ot_diary/models/user_profile.dart';
 import 'package:ot_diary/services/database_service.dart';
 import 'package:ot_diary/services/extra_tools.dart';
-import 'package:ot_diary/models/user_profile.dart';
 
 Future<void> _waitUntil(
   Future<bool> Function() condition,
