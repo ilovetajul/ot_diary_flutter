@@ -334,3 +334,12 @@ jobs:
             adb reverse tcp:9000 tcp:9000
             npx firebase emulators:exec --project demo-otdiary --only auth,database "bash tool/run_firebase_android_integration.sh"
 
+      - name: Upload Android integration diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: OT-Diary-2.2.4-android-integration-diagnostics
+          path: ${{ runner.temp }}/ot-diary-integration-diagnostics/
+          if-no-files-found: ignore
+          retention-days: 7
+
