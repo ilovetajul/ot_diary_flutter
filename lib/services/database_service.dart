@@ -872,11 +872,74 @@ class DatabaseService {
     Object? queuedValue,
     Object? cloudValue,
   ) async {
-    const targetPrefix = 'users/';
-    final targetPathPrefix = '$targetPrefix$userId/settings/monthlyTargets/';
+    final targetPathPrefix =
+        'users/' + userId + '/settings/monthlyTargets/';
     if (path.startsWith(targetPathPrefix)) {
       final month = path.substring(targetPathPrefix.length);
-      if (!RegExp(r'^(19\\d{2}|20\\d{2}|21\\d{2})_(0[1-9]|1[0-2])
+      if (!RegExp(r'^(19\d{2}|20\d{2}|21\d{2})_(0[1-9]|1[0-2])$')
+          .hasMatch(month)) {
+        return;
+      }
+
+      await _withQueueLock<void>((queue, prefs) async {
+        if (_auth.currentUser?.uid != userId) return;
+        final key = 'ot_target_' + userId + '_' + month;
+        final localValue = prefs.getDouble(key);
+        final cloudTarget = SettingsRestoreReconciler.authoritativeTargetValue(
+          cachedValue: localValue,
+          queuedValue: queuedValue,
+          cloudValue: cloudValue,
+        );
+        if (cloudTarget == null || localValue == cloudTarget) return;
+        if (!await prefs.setDouble(key, cloudTarget)) {
+          throw StateError('Could not reconcile restored monthly target');
+        }
+      }, userId: userId);
+      return;
+    }
+
+    final holidayPrefix = 'users/' + userId + '/settings/holidays/';
+    if (!path.startsWith(holidayPrefix)) return;
+    final parts = path.substring(holidayPrefix.length).split('/');
+    if (parts.length != 2) return;
+    final month = parts[0];
+    final date = parts[1];
+    if (!RegExp(r'^(19\d{2}|20\d{2}|21\d{2})_(0[1-9]|1[0-2])$')
+            .hasMatch(month) ||
+        !RegExp(r'^(19|20|21)\d{2}_(0[1-9]|1[0-2])_(0[1-9]|[12]\d|3[01])$')
+            .hasMatch(date) ||
+        date.substring(0, 7) != month ||
+        queuedValue != true ||
+        cloudValue is! bool) {
+      return;
+    }
+    final dateParts = date.split('_').map(int.parse).toList();
+    final parsedDate = DateTime(dateParts[0], dateParts[1], dateParts[2]);
+    if (parsedDate.year != dateParts[0] ||
+        parsedDate.month != dateParts[1] ||
+        parsedDate.day != dateParts[2]) {
+      return;
+    }
+
+    await _withQueueLock<void>((queue, prefs) async {
+      if (_auth.currentUser?.uid != userId) return;
+      final key = 'ot_holidays_' + userId;
+      final values = (prefs.getStringList(key) ?? <String>[]).toSet();
+      if (!SettingsRestoreReconciler.shouldRemoveHoliday(
+        localContains: values.contains(date),
+        queuedValue: queuedValue,
+        cloudValue: cloudValue,
+      )) {
+        return;
+      }
+      values.remove(date);
+      if (!await prefs.setStringList(key, values.toList())) {
+        throw StateError('Could not reconcile restored holiday cache');
+      }
+    }, userId: userId);
+  }
+
+  /// Restore only a missing field. Existing cloud values win over backup data.
   /// The result distinguishes a local restore from a queued cloud write.
   static Future<RestoreItemResult> queueRestoreProfileField(
     String field,
