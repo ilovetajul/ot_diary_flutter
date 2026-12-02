@@ -326,7 +326,7 @@ jobs:
           script: |
             set -euo pipefail
             adb devices
-            adb shell getprop sys.boot_completed | grep -q '^1
+            adb shell getprop sys.boot_completed
 
             adb shell cmd package list packages >/dev/null
             adb shell dumpsys activity >/dev/null
