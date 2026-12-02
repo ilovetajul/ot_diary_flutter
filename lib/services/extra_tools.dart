@@ -793,6 +793,16 @@ class ExtraTools {
           if (outcome.skipped) skipped++;
         }
       }
+
+      // Refresh the complete month cache after online set-if-absent checks.
+      // This adopts authoritative cloud values for days that already existed.
+      if (DatabaseService.isOnline && account == uid) {
+        final parts = month.key.split('_');
+        await DatabaseService.getMonthData(
+          int.parse(parts[0]),
+          int.parse(parts[1]),
+        );
+      }
     }
 
     final prefs = await SharedPreferences.getInstance();
@@ -872,16 +882,19 @@ class ExtraTools {
 
         if (cloud.exists) {
           final cloudValue = double.tryParse(cloud.value.toString());
-          if (!safeLocal &&
-              cloudValue != null &&
+          if (cloudValue != null &&
               cloudValue.isFinite &&
               cloudValue > 0 &&
               cloudValue <= 744) {
-            final saved = await prefs.setDouble(key, cloudValue);
-            if (!saved) throw StateError('Could not cache existing cloud target ' + month);
-            restoredTargets++;
-          } else if (safeLocal) {
-            alreadyPresent++;
+            if (!safeLocal || localValue != cloudValue) {
+              final saved = await prefs.setDouble(key, cloudValue);
+              if (!saved) {
+                throw StateError('Could not reconcile cloud target ' + month);
+              }
+              restoredTargets++;
+            } else {
+              alreadyPresent++;
+            }
           } else {
             skipped++;
           }
