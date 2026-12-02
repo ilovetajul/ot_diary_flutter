@@ -314,20 +314,5 @@ jobs:
             adb devices
             adb reverse tcp:9099 tcp:9099
             adb reverse tcp:9000 tcp:9000
-            npx firebase emulators:exec --project demo-otdiary --only auth,database '
-              set -eu
-              for port in 9099 9000; do
-                for attempt in $(seq 1 30); do
-                  if timeout 1 bash -c "</dev/tcp/127.0.0.1/$port" 2>/dev/null; then
-                    break
-                  fi
-                  sleep 1
-                done
-                timeout 1 bash -c "</dev/tcp/127.0.0.1/$port" 2>/dev/null || {
-                  echo "Firebase emulator port $port is not reachable"
-                  exit 1
-                }
-              done
-              flutter test integration_test/database_service_emulator_test.dart -d emulator-5554 --reporter expanded
-            '
+            npx firebase emulators:exec --project demo-otdiary --only auth,database "bash tool/run_firebase_android_integration.sh"
 
