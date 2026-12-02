@@ -181,8 +181,19 @@ jobs:
           } >> "$GITHUB_ENV"
           echo "status=configured" >> "$GITHUB_OUTPUT"
 
-      - name: Build release-mode APK (unsigned when signing is unavailable)
-        run: flutter build apk --release
+      - name: Build ABI-specific release APKs
+        run: flutter build apk --release --split-per-abi
+
+      - name: Report APK sizes and ABI outputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -lh build/app/outputs/flutter-apk/app-*-release.apk
+          for apk in build/app/outputs/flutter-apk/app-*-release.apk; do
+            test -s "$apk"
+            printf '%s: ' "$(basename "$apk")"
+            du -h "$apk" | cut -f1
+          done
 
       - name: Verify production signing certificate
         id: verify_signing
@@ -192,23 +203,65 @@ jobs:
           set -euo pipefail
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           test -n "$APKSIGNER"
-          "$APKSIGNER" verify --verbose --print-certs build/app/outputs/flutter-apk/app-release.apk | tee "$RUNNER_TEMP/apk-cert.txt"
-          actual="$(grep -i 'certificate SHA-256 digest:' "$RUNNER_TEMP/apk-cert.txt" | head -n 1 | sed 's/.*: *//' | tr -d ':' | tr '[:lower:]' '[:upper:]')"
           expected="$(printf '%s' "$OT_DIARY_RELEASE_CERT_SHA256" | tr -d ':' | tr '[:lower:]' '[:upper:]')"
-          test -n "$actual"
-          if [[ "$actual" != "$expected" ]]; then
-            echo "::error::Release certificate fingerprint does not match the configured expected SHA-256."
-            exit 1
-          fi
+          for apk in build/app/outputs/flutter-apk/app-*-release.apk; do
+            test -s "$apk"
+            cert_log="$RUNNER_TEMP/$(basename "$apk").cert.txt"
+            "$APKSIGNER" verify --verbose --print-certs "$apk" | tee "$cert_log"
+            actual="$(grep -i 'certificate SHA-256 digest:' "$cert_log" | head -n 1 | sed 's/.*: *//' | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+            test -n "$actual"
+            if [[ "$actual" != "$expected" ]]; then
+              echo "::error::Release certificate fingerprint mismatch for $(basename "$apk")."
+              exit 1
+            fi
+          done
           echo "status=verified" >> "$GITHUB_OUTPUT"
 
       - name: Upload release-mode test APK
         uses: actions/upload-artifact@v4
         with:
           name: OT-Diary-2.2.4-release-mode-${{ steps.signing.outputs.status }}
-          path: build/app/outputs/flutter-apk/app-release.apk
+          path: build/app/outputs/flutter-apk/app-*-release.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Android 11 install and launch test
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          RELEASE_SIGNING_STATUS: ${{ steps.signing.outputs.status }}
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          cores: 2
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics
+          disable-animations: true
+          script: |
+            set -euo pipefail
+            if [[ "$RELEASE_SIGNING_STATUS" == "configured" ]]; then
+              APK="build/app/outputs/flutter-apk/app-x86_64-release.apk"
+              test -s "$APK"
+              APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+              "$APKSIGNER" verify --verbose "$APK"
+              echo "Installing signed x86_64 release split on Android 11."
+            else
+              APK="build/app/outputs/flutter-apk/app-debug.apk"
+              test -s "$APK"
+              echo "::warning::No release signing secrets configured; Android 11 install test uses the signed debug APK."
+            fi
+            adb devices
+            adb shell getprop ro.build.version.release
+            adb install "$APK"
+            adb logcat -c
+            adb shell monkey -p com.otdiary.app -c android.intent.category.LAUNCHER 1
+            sleep 10
+            adb shell dumpsys activity activities | grep -F "com.otdiary.app"
+            test -n "$(adb shell pidof com.otdiary.app | tr -d '\r')"
+            if adb logcat -d -t 2500 | grep -E 'FATAL EXCEPTION|Process: com\.otdiary\.app'; then
+              echo "::error::OT Diary crashed during Android 11 launch test."
+              exit 1
+            fi
 
       # Pull requests validate the build and retain an explicitly unsigned
       # test artifact. Production signing remains a hard gate for branch

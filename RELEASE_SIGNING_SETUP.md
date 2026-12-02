@@ -1,69 +1,51 @@
-# OT Diary 2.2.4 — Production Signing Setup
+# OT Diary 2.2.4 — Android Release Signing Setup
 
-## Important: preserve the existing signing identity
+## Signing identity decision
 
-The current CI can build debug and unsigned release-mode APKs, but it cannot create a production-signed APK until the correct private signing material is configured.
+A **new release signing identity** has been generated for fresh installation after the previous app is uninstalled.
 
-If this app has already been distributed, **do not generate a new keystore as a replacement**. A different signing certificate can prevent an update from installing over the existing app. First identify the certificate used for the currently distributed app.
+- Key alias: `otdiary-release`
+- Keystore type: PKCS12
+- Certificate SHA-256: `FA:10:D7:B7:2A:29:6F:0D:9F:CA:9C:DC:9B:19:AE:C9:9A:11:37:E0:70:C2:B8:F2:BF:41:36:D2:0A:AA:06:CE`
+- Private key file: `otdiary-release-2026.p12` (provided separately to the repository owner)
 
-If the app is distributed through Google Play App Signing, distinguish the Play **app-signing certificate** from the **upload certificate**. A locally signed APK is not automatically interchangeable with a Play-delivered APK. Follow the existing distribution process.
+This is a **replacement signing identity**, not the old production certificate. It will install as a fresh app after uninstalling the old app, but it cannot update any copy still installed with a different signing certificate. If other users have the old app, they must either keep using the old signing identity or uninstall/reinstall after preserving their data. Do not distribute this replacement-signed build as an in-place update to existing installs.
 
 ## Required GitHub Actions secrets
 
-Open the repository's **Settings → Secrets and variables → Actions** and add these repository secrets:
+Open the repository's **Settings → Secrets and variables → Actions** and add all five repository secrets using the private values file provided separately:
 
 | Secret name | Value |
 |---|---|
-| `OT_DIARY_RELEASE_KEYSTORE_BASE64` | Base64 text of the existing production keystore file |
+| `OT_DIARY_RELEASE_KEYSTORE_BASE64` | Base64 text of the provided new keystore |
 | `OT_DIARY_RELEASE_KEYSTORE_PASSWORD` | Keystore password |
-| `OT_DIARY_RELEASE_KEY_ALIAS` | Existing production key alias |
-| `OT_DIARY_RELEASE_KEY_PASSWORD` | Password for that key |
-| `OT_DIARY_RELEASE_CERT_SHA256` | SHA-256 fingerprint of the expected production signing certificate |
+| `OT_DIARY_RELEASE_KEY_ALIAS` | `otdiary-release` |
+| `OT_DIARY_RELEASE_KEY_PASSWORD` | Key password |
+| `OT_DIARY_RELEASE_CERT_SHA256` | Certificate SHA-256 shown above |
 
-Never commit the keystore, passwords, or base64 keystore text to the repository. Do not paste them into chat, issues, pull requests, or logs.
-
-## Prepare the keystore value locally
-
-Use the original keystore supplied by the app owner. On Linux, create a single-line Base64 value locally:
-
-```bash
-base64 -w 0 /path/to/original-production-keystore.jks
-```
-
-On macOS:
-
-```bash
-base64 < /path/to/original-production-keystore.jks | tr -d '\n'
-```
-
-Copy the output directly into the GitHub secret `OT_DIARY_RELEASE_KEYSTORE_BASE64`. Do not save it in the repository.
-
-## Verify the expected certificate
-
-Inspect the existing keystore locally:
-
-```bash
-keytool -list -v -keystore /path/to/original-production-keystore.jks -alias YOUR_EXISTING_ALIAS
-```
-
-Use the SHA-256 fingerprint from the correct existing production signing identity as `OT_DIARY_RELEASE_CERT_SHA256`. Confirm it against the certificate used for the currently distributed app before enabling production release.
-
-If the original private key is unavailable, stop here. Do not create a replacement key and claim update compatibility. Recover the original signing identity or determine the correct official distribution recovery path first.
+Never commit the keystore, passwords, or Base64 keystore text to the repository. Do not paste them into chat, issues, pull requests, or workflow logs. The private values file contains sensitive signing material: keep it offline/private and securely delete temporary copies after the GitHub secrets are configured. Keep at least two private backups of the keystore and its password.
 
 ## CI verification
 
 The Safe APK workflow:
 1. Decodes the keystore into the runner's temporary directory with restricted file permissions.
-2. Builds the release APK using the configured private signing environment variables.
-3. Runs `apksigner verify --verbose --print-certs`.
-4. Compares the actual SHA-256 certificate fingerprint with `OT_DIARY_RELEASE_CERT_SHA256`.
-5. Blocks production release if the signing configuration or certificate check is missing or incorrect.
+2. Builds separate APKs for `arm64-v8a`, `armeabi-v7a`, and `x86_64`.
+3. Runs `apksigner verify --verbose --print-certs` on every split APK.
+4. Compares each certificate SHA-256 fingerprint with `OT_DIARY_RELEASE_CERT_SHA256`.
+5. Runs an Android 11 (API 30) emulator installation and launch check. Once signing secrets are configured, it installs the signed `x86_64` release APK; before that, it tests the signed debug APK only.
+6. Blocks a non-PR production build if signing or certificate verification is missing or incorrect.
 
-A successful APK build alone is not proof of production signing. The certificate verification step must pass.
+## APK selection
+
+- Most modern Android phones: `app-arm64-v8a-release.apk`
+- Older 32-bit ARM phones: `app-armeabi-v7a-release.apk`
+- Android x86_64 emulator/device: `app-x86_64-release.apk`
+
+Do not install more than one ABI split. Choose the APK matching the phone's CPU architecture. If uncertain, check the device's supported ABIs first.
 
 ## Current status
 
-- Production signing: **BLOCKED**.
-- Existing production keystore and matching certificate: not supplied/verified in this work session.
-- Debug and unsigned release-mode APKs: test artifacts only.
-- Do not install an unsigned/debug build over the existing production app.
+- New signing identity: generated and backed up separately.
+- GitHub Actions signing secrets: **awaiting repository-owner configuration**.
+- ABI-specific APK build and Android 11 emulator install test: workflow updated; fresh CI run pending.
+- Production release: **BLOCKED until all five secrets are configured and certificate verification passes**.

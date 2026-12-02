@@ -68,3 +68,16 @@ Additional restore hardening is now exercised by the passing 9/9 emulator integr
 PR #5 remains Draft and unmerged. Production release status: **NO-GO** until the original signing identity is verified and all remaining release gates pass.
 
 See `RELEASE_SIGNING_SETUP.md` for secure signing setup and `PHYSICAL_DEVICE_TEST_PLAN.md` for the manual device checklist.
+
+
+## Fresh-install signing and ABI split update — 2026-12-03
+
+- Confirmed the prior 35 MB GitHub artifact was a ZIP containing a **69,675,477-byte (66.4 MiB) unsigned universal release APK**. It contained native libraries for arm64-v8a, armeabi-v7a, and x86_64 in one APK. The previous workflow skipped the production certificate verification step because signing secrets were absent.
+- Generated a new PKCS12 signing identity for fresh installation after the old app is uninstalled. Alias: `otdiary-release`. Certificate SHA-256: `FA:10:D7:B7:2A:29:6F:0D:9F:CA:9C:DC:9B:19:AE:C9:9A:11:37:E0:70:C2:B8:F2:BF:41:36:D2:0A:AA:06:CE`.
+- The keystore and private GitHub secret values are supplied separately to the repository owner; they are not committed to this repository.
+- Updated Safe APK Build to produce `arm64-v8a`, `armeabi-v7a`, and `x86_64` release APKs, verify the configured certificate on every split APK, and run an Android 11 (API 30) emulator install/launch check. If signing secrets are not yet configured, the emulator step uses the signed debug APK only and the production gate remains blocked.
+- Updated Production Readiness CI to label release-mode ABI split artifacts as unsigned test builds; it does not bypass the Safe APK signing gate.
+
+**Remaining:** repository owner must configure all five GitHub Actions signing secrets from the separately supplied private values file. Then rerun Safe APK Build and confirm all split APKs pass `apksigner verify` with the expected fingerprint and the Android 11 emulator installs/launches the signed x86_64 split. The owner must then install the matching arm64-v8a APK on the physical Android phone and report the result.
+
+**Compatibility warning:** this is a new signing identity. It supports fresh installation after uninstalling the old app, but cannot update any other installation signed by the previous certificate. Preserve the new keystore and passwords for all future updates.

@@ -2,14 +2,14 @@
 
 ## Purpose and safety
 
-Run this plan on a **separate test Android phone** with a dedicated test account. Do not uninstall or overwrite the currently installed production app. The CI APK is debug-signed and is not guaranteed to update an existing installation. Do not use real payroll/profile data or production Firebase data for destructive tests.
+Run this plan on the owner's Android phone after the old app has been uninstalled and any required local data has been backed up. A new signing identity has been generated for fresh installation; it is NOT compatible with an old installation signed by a different certificate. Do not distribute this replacement-signed build as an in-place update to other existing installs. Use a dedicated test account and do not use real payroll/profile data or production Firebase data for destructive tests.
 
 Record the device model, Android version, app version, test account UID (not credentials), date, and each result as PASS / FAIL / BLOCKED.
 
 ## Before testing
 
 - [ ] Confirm the APK came from the latest approved GitHub Actions run.
-- [ ] Use a spare/test phone or a clean Android profile.
+- [ ] Confirm the old app was intentionally uninstalled and required local data was backed up first. If other users still have the old app, do not give them this replacement-signed APK as an update.
 - [ ] Confirm internet access and automatic date/time.
 - [ ] Create a dedicated Firebase test account.
 - [ ] Keep a copy of any test backup outside the phone.
@@ -18,7 +18,7 @@ Record the device model, Android version, app version, test account UID (not cre
 ## Test cases
 
 ### A. Install and launch
-- [ ] Install the debug test APK on the separate test device.
+- [ ] Install the signed ABI-matching release APK on the clean Android 11+ test device after CI certificate verification passes. Before signing secrets are configured, use the debug APK only for a temporary install/launch check.
 - [ ] App opens without crash or blank screen.
 - [ ] Login with the dedicated test account.
 - [ ] Confirm the expected profile and OT screen appear.
@@ -68,7 +68,7 @@ Record the device model, Android version, app version, test account UID (not cre
 
 | Area | Result | Notes / evidence |
 |---|---|---|
-| Install and launch | BLOCKED | |
+| Install and launch | BLOCKED | Awaiting signed ABI APK and owner device test |
 | Online OT save/reload | BLOCKED | |
 | Offline-first save | BLOCKED | |
 | Reconnect and sync | BLOCKED | |

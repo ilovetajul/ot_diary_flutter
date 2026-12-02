@@ -172,18 +172,21 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Build release-mode APK
-        run: flutter build apk --release
+      - name: Build ABI-specific release-mode APKs (unsigned CI test artifacts)
+        run: flutter build apk --release --split-per-abi
 
-      - name: Report unsigned release-mode test artifact
+      - name: Report ABI-specific unsigned test artifacts
+        shell: bash
         run: |
-          echo "::warning::This workflow does not configure production signing; the release-mode APK is an unsigned test artifact only."
+          set -euo pipefail
+          echo "::warning::This workflow does not configure production signing; these ABI-specific release-mode APKs are unsigned CI test artifacts only."
+          ls -lh build/app/outputs/flutter-apk/app-*-release.apk
 
-      - name: Upload release-mode APK (unsigned test artifact)
+      - name: Upload ABI-specific release-mode APKs (unsigned test artifacts)
         uses: actions/upload-artifact@v4
         with:
-          name: OT-Diary-2.2.4-release-mode-unsigned-test
-          path: build/app/outputs/flutter-apk/app-release.apk
+          name: OT-Diary-2.2.4-abi-split-unsigned-test
+          path: build/app/outputs/flutter-apk/app-*-release.apk
           if-no-files-found: error
           retention-days: 14
 
