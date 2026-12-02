@@ -76,16 +76,14 @@ Artifacts: [Debug APK](https://github.com/ilovetajul/ot_diary_flutter/actions/ru
 Safe Build Run #227 failed only at the explicit Production release gate: missing private keystore or matching certificate verification. Debug and unsigned release-mode artifacts were built/uploaded. No production-signed APK was created. This evidence is for source commit 84a593fe; later report-only commits have fresh CI pending.
 
 
-## 2.2.4 source audit update — 2026-12-02
+## 2.2.4 source audit and CI update — 2026-12-02
 
-- Reviewed the current Realtime Database and Storage Rules source, CI permissions, release-signing workflow, backup export filtering, and UID-scoped restore paths.
-- Realtime Database source rules deny root access and scope each user's data to the authenticated matching UID. Profile fields, OT hours/calendar dates, monthly targets, and holiday records have validation rules.
-- Storage source rules scope profile images to the matching UID and restrict accepted filenames, declared MIME types, and uploads to under 5 MiB. The rules validate declared content type, not the binary image signature; client-side signature checks are not a substitute for server-side byte inspection against a malicious client.
-- Firebase Rules Emulator job on CI Run #46934329035: **PASS** (13/13 checks). This is emulator evidence only.
+- Reviewed Realtime Database and Storage Rules source, CI permissions, release-signing workflow, backup export filtering, and UID-scoped restore paths.
+- Realtime Database rules deny root access and scope each user's data to the authenticated matching UID. Profile fields, OT hours/calendar dates, monthly targets, and holiday records have validation rules.
+- Storage rules scope profile images to the matching UID and restrict accepted filenames, declared MIME types, and uploads to under 5 MiB. The rules validate declared content type, not the binary image signature; client-side signature checks do not protect against a malicious client that bypasses the app.
+- CI Run #46934705475 completed SUCCESS: Firebase Rules Emulator **13/13 PASS**, Android/Firebase Integration **9/9 PASS**, Flutter Analyze PASS, 79 unit/widget tests PASS, and coverage gates PASS (29.75% overall).
 - CI workflows use read-only repository permissions and checkout with persisted credentials disabled. No private signing material is stored in source.
-- Safe APK Build Run #46931082626 reported production signing **BLOCKED** because the required signing secrets were unavailable; certificate verification was skipped and the uploaded release-mode APK is unsigned.
-- Android integration/Backup-Restore emulator tests are not yet verified. The previous run failed before any test assertion ran; the current run adds VM-service/Android logcat diagnostics and is still in progress.
-- Physical-device validation is not possible in CI and remains pending on a separate test Android device.
-- Live Firebase Rules have not been deployed or independently inspected. No production data was changed.
+- Safe APK Build Run #46931082626 reported production signing **BLOCKED** because the required signing secrets were unavailable; certificate verification was skipped. The current release-mode APK is unsigned.
+- Physical-device validation is still pending. Live Firebase Rules have not been deployed or independently inspected. No production data was changed.
 
-**Current security decision: PARTIALLY VERIFIED — production release remains NO-GO** until Android integration/regression, physical-device validation, live Firebase Rules verification, and matching production certificate signing are complete.
+**Security decision: PARTIALLY VERIFIED — production release remains NO-GO** until physical-device validation, live Firebase Rules verification, and matching production certificate signing are complete.

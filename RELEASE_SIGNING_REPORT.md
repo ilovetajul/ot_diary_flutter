@@ -38,22 +38,33 @@ Safe Build Run #227 failed only at `Production release gate`: missing private ke
 
 ## 2.2.4 — Current release gates (2026-12-02)
 
-- Source head before CI-only KVM workflow adjustment: `8edd47c864c92ba462762b2bdc75561e1c128d1b`.
-- Production Readiness CI #46922135567: **FAIL** because the Android emulator's Android Package Manager / Activity Manager services were unavailable when ADB tried to install the integration-test APK. The test process failed before any Backup/Restore assertion ran.
-- In that same run, Flutter Analyze passed, 73 Flutter tests passed, coverage gates passed (30.20% overall; all enforced critical-file thresholds passed), Firebase Rules Emulator passed 13/13, and Debug plus unsigned release-mode APK artifacts were uploaded.
-- Safe APK Build #46922135539: **SUCCESS**. The release-mode APK is explicitly unsigned; production certificate verification was skipped because no private keystore/certificate secrets were configured.
-- Workflow adjustment commit: `e88d2c144e8d0b736eb1989a9687fa2049a0f0f1`. The Android integration job now enables/checks KVM, refuses unstable TCG fallback, and checks Package Manager and Activity Manager readiness before Firebase tests.
-- The KVM-adjusted workflow has **not yet received a fresh CI result**. Do not treat the prior failed emulator run as verification of this change.
-- PR #5 remains Draft and unmerged. Live Firebase Rules deployment/state has not been changed or verified.
-- Physical-device tests and production signing remain outstanding. No production-signed APK is approved.
+Source head: `577426d898b8ff0fb00c461fc427aac120f5fc1e`.
 
-See `RELEASE_SIGNING_SETUP.md` for the required secure signing setup and `PHYSICAL_DEVICE_TEST_PLAN.md` for the manual device test checklist.
+Production Readiness CI Run #46934705475: **SUCCESS**.
+- Flutter Analyze: PASS.
+- Flutter unit/widget tests: 79 PASS.
+- Coverage: 29.75% overall; enforced gates PASS.
+- Android/Firebase Emulator Integration: 9/9 PASS.
+- Firebase Rules Emulator: 13/13 PASS.
+- Debug APK: built and uploaded.
+- Release-mode APK: built and uploaded, **unsigned test artifact only**.
 
+Artifacts:
+- [Debug APK](https://github.com/ilovetajul/ot_diary_flutter/actions/runs/46934705475/artifacts/15637310904)
+- [Unsigned release-mode test APK](https://github.com/ilovetajul/ot_diary_flutter/actions/runs/46934705475/artifacts/15637440893)
+- [Coverage report](https://github.com/ilovetajul/ot_diary_flutter/actions/runs/46934705475/artifacts/15636837587)
+- [Resolved pubspec.lock](https://github.com/ilovetajul/ot_diary_flutter/actions/runs/46934705475/artifacts/15636844696)
 
-## Additional restore hardening — awaiting CI (2026-12-02)
+Safe APK Build #46931082626 reported production signing **BLOCKED**: the required private keystore/password/alias/certificate secrets were unavailable, so certificate verification was skipped. No production-signed APK has been created. Do not install the debug or unsigned APK as an update over the existing production app.
 
-- Corrected a misplaced profile-queue guard so a pending whole-profile save no longer blocks an unrelated OT restore.
-- Added validation before a queued profile value can be written back into the local profile cache.
-- Added safe cache reconciliation for offline set-if-absent monthly-target and holiday restores: an existing cloud target can replace the queued cache value only if the cache has not since changed; a cloud holiday deletion tombstone removes the stale restored holiday only while the local cache still contains that queued restore.
-- Added pure unit tests for target precedence and holiday tombstone behavior, plus Android/Firebase integration tests for pending profile + OT restore and offline target/holiday cloud-wins reconciliation.
-- These additions are committed on PR #5 but have **not yet been run by CI**. The last verified CI result remains the 2026-12-02 run documented above.
+Additional restore hardening is now exercised by the passing 9/9 emulator integration suite: pending whole-profile update isolation, queued profile value validation, offline monthly-target reconciliation, and holiday deletion-tombstone reconciliation.
+
+**Remaining release blockers**
+- Physical-device install, sync, backup/restore, reboot and account-isolation validation.
+- Original production keystore and matching certificate fingerprint must be configured as GitHub Actions secrets by the repository owner. Do not send the keystore or passwords in chat or commit them.
+- Live Firebase Rules deployment/state must be checked in the Firebase project; emulator tests do not prove production deployment.
+- Final PR review and merge only after the above gates are cleared.
+
+PR #5 remains Draft and unmerged. Production release status: **NO-GO** until the original signing identity is verified and all remaining release gates pass.
+
+See `RELEASE_SIGNING_SETUP.md` for secure signing setup and `PHYSICAL_DEVICE_TEST_PLAN.md` for the manual device checklist.

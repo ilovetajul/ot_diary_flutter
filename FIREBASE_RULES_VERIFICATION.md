@@ -42,3 +42,12 @@ Safe Build Run #227 failed only at the explicit Production release gate: missing
 CI Run #46934329035 completed the Firebase Rules job successfully: **13 PASS, 0 FAIL**. Coverage includes unauthenticated access denial, own/foreign UID database access, profile limits, OT hour/date/leap-day checks, monthly target limits, holiday add/tombstone/calendar checks, owner profile-photo upload, foreign UID upload denial, filename/MIME validation, 5 MiB size boundary, and unauthenticated upload denial.
 
 **Important boundary:** this validates the committed Rules files in Firebase Emulators only. It does not prove that the same Rules are deployed to the live Firebase project. Live Rules remain NOT DEPLOYED / NOT VERIFIED; no production data was written or changed.
+
+
+## 2.2.4 — Latest Emulator verification (2026-12-02)
+
+Production Readiness CI Run #46934705475 completed **13 PASS, 0 FAIL** for the committed Realtime Database and Storage Rules.
+
+The passing checks cover unauthenticated access denial, own/foreign UID database access, profile limits, OT hour/date/leap-day validation, monthly target limits, holiday add/tombstone/calendar validation, owner profile-photo upload, foreign UID upload denial, filename/MIME validation, the 5 MiB size boundary, and unauthenticated upload denial.
+
+**Important boundary:** these are Firebase Emulator tests against the committed Rules files. They do not prove that the same rules are deployed to the live Firebase project. Live Rules remain NOT DEPLOYED / NOT VERIFIED; no production data was written or changed.
