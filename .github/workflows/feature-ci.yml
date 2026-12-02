@@ -5,6 +5,7 @@ on:
     branches:
       - feature/modern-ot-diary
       - feature/ot-diary-v2.2
+      - 'fix/**'
   pull_request:
     branches:
       - feature/modern-ot-diary
