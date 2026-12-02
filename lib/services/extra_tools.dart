@@ -792,16 +792,16 @@ class ExtraTools {
           if (outcome.queued) queuedForSync++;
           if (outcome.skipped) skipped++;
         }
-      }
 
-      // Refresh the complete month cache after online set-if-absent checks.
-      // This adopts authoritative cloud values for days that already existed.
-      if (DatabaseService.isOnline && account == uid) {
-        final parts = month.key.split('_');
-        await DatabaseService.getMonthData(
-          int.parse(parts[0]),
-          int.parse(parts[1]),
-        );
+        // Refresh the complete month cache after online set-if-absent checks.
+        // This adopts authoritative cloud values for days that already existed.
+        if (DatabaseService.isOnline && account == uid) {
+          final parts = month.key.split('_');
+          await DatabaseService.getMonthData(
+            int.parse(parts[0]),
+            int.parse(parts[1]),
+          );
+        }
       }
     }
 
