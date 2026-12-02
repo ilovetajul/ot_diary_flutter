@@ -48,3 +48,12 @@ Safe Build Run #227 failed only at `Production release gate`: missing private ke
 - Physical-device tests and production signing remain outstanding. No production-signed APK is approved.
 
 See `RELEASE_SIGNING_SETUP.md` for the required secure signing setup and `PHYSICAL_DEVICE_TEST_PLAN.md` for the manual device test checklist.
+
+
+## Additional restore hardening — awaiting CI (2026-12-02)
+
+- Corrected a misplaced profile-queue guard so a pending whole-profile save no longer blocks an unrelated OT restore.
+- Added validation before a queued profile value can be written back into the local profile cache.
+- Added safe cache reconciliation for offline set-if-absent monthly-target and holiday restores: an existing cloud target can replace the queued cache value only if the cache has not since changed; a cloud holiday deletion tombstone removes the stale restored holiday only while the local cache still contains that queued restore.
+- Added pure unit tests for target precedence and holiday tombstone behavior, plus Android/Firebase integration tests for pending profile + OT restore and offline target/holiday cloud-wins reconciliation.
+- These additions are committed on PR #5 but have **not yet been run by CI**. The last verified CI result remains the 2026-12-02 run documented above.
