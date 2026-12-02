@@ -34,3 +34,17 @@ Run #168 completed SUCCESS: Analyze PASS; 20 Flutter tests PASS; coverage PASS; 
 - [Coverage report](https://github.com/ilovetajul/ot_diary_flutter/actions/runs/46433897559/artifacts/15386697094)
 
 Safe Build Run #227 failed only at `Production release gate`: missing private keystore or matching certificate verification. Debug and unsigned release-mode artifacts were uploaded; no production-signed APK was created. This evidence is for source commit 84a593fe; later report-only commits have fresh CI pending.
+
+
+## 2.2.4 — Current release gates (2026-12-02)
+
+- Source head before CI-only KVM workflow adjustment: `8edd47c864c92ba462762b2bdc75561e1c128d1b`.
+- Production Readiness CI #46922135567: **FAIL** because the Android emulator's Android Package Manager / Activity Manager services were unavailable when ADB tried to install the integration-test APK. The test process failed before any Backup/Restore assertion ran.
+- In that same run, Flutter Analyze passed, 73 Flutter tests passed, coverage gates passed (30.20% overall; all enforced critical-file thresholds passed), Firebase Rules Emulator passed 13/13, and Debug plus unsigned release-mode APK artifacts were uploaded.
+- Safe APK Build #46922135539: **SUCCESS**. The release-mode APK is explicitly unsigned; production certificate verification was skipped because no private keystore/certificate secrets were configured.
+- Workflow adjustment commit: `e88d2c144e8d0b736eb1989a9687fa2049a0f0f1`. The Android integration job now enables/checks KVM, refuses unstable TCG fallback, and checks Package Manager and Activity Manager readiness before Firebase tests.
+- The KVM-adjusted workflow has **not yet received a fresh CI result**. Do not treat the prior failed emulator run as verification of this change.
+- PR #5 remains Draft and unmerged. Live Firebase Rules deployment/state has not been changed or verified.
+- Physical-device tests and production signing remain outstanding. No production-signed APK is approved.
+
+See `RELEASE_SIGNING_SETUP.md` for the required secure signing setup and `PHYSICAL_DEVICE_TEST_PLAN.md` for the manual device test checklist.
