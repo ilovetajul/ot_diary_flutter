@@ -4,12 +4,14 @@ class BackupSettingsMergeResult {
     required this.targets,
     required this.holidays,
     required this.holidayTombstones,
+    required this.removedTargets,
   });
 
   final Map<String, dynamic>? profile;
   final Map<String, double> targets;
   final Set<String> holidays;
   final Set<String> holidayTombstones;
+  final Set<String> removedTargets;
 }
 
 /// Applies queued settings to a backup view using the same precedence as the
@@ -38,6 +40,7 @@ class BackupSettingsMerger {
     final targets = Map<String, double>.from(cloudTargets);
     final holidays = Set<String>.from(cloudHolidays);
     final tombstones = Set<String>.from(cloudHolidayTombstones);
+    final removedTargets = <String>{};
 
     final profileRoot = 'users/' + userId + '/profile';
     final profileFieldPrefix = profileRoot + '/';
@@ -84,17 +87,20 @@ class BackupSettingsMerger {
         }
         if (action == 'remove') {
           targets.remove(month);
+          removedTargets.add(month);
         } else if (action == 'setIfAbsent') {
           if (!targets.containsKey(month)) {
             final hours = double.tryParse(value.toString());
             if (hours != null && hours.isFinite && hours > 0 && hours <= 744) {
               targets[month] = hours;
+              removedTargets.remove(month);
             }
           }
         } else if (action == 'set') {
           final hours = double.tryParse(value.toString());
           if (hours != null && hours.isFinite && hours > 0 && hours <= 744) {
             targets[month] = hours;
+            removedTargets.remove(month);
           }
         }
         continue;
@@ -147,6 +153,7 @@ class BackupSettingsMerger {
       targets: targets,
       holidays: holidays,
       holidayTombstones: tombstones,
+      removedTargets: removedTargets,
     );
   }
 }
