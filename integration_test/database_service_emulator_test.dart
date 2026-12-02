@@ -422,6 +422,15 @@ void main() {
     );
     expect(await DatabaseService.hasPendingChanges(), isTrue);
 
+    final profileRestore = await DatabaseService.queueRestoreProfileField(
+      'name',
+      'Backup Name',
+    );
+    expect(profileRestore.skipped, isTrue);
+    final localProfile =
+        jsonDecode(preferences.getString('profile_$userId')!) as Map;
+    expect(localProfile['name'], 'Queue Guard User');
+
     final outcome = await DatabaseService.queueRestoreMissingOTDay(
       2026,
       12,
