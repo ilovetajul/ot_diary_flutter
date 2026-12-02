@@ -12,6 +12,7 @@ import '../models/user_profile.dart';
 import '../utils/ot_entry_validator.dart';
 import '../utils/profile_photo_validator.dart';
 import '../utils/profile_restore_reconciler.dart';
+import '../utils/profile_input_validator.dart';
 import '../utils/ot_cache_codec.dart';
 import '../utils/pending_sync_queue.dart';
 import '../utils/restore_item_result.dart';
@@ -80,6 +81,36 @@ class DatabaseService {
       '${year}_${month.toString().padLeft(2, '0')}';
 
   static String _cacheKey(String key, [String? userId]) => 'ot_${userId ?? uid}_$key';
+  static Object? _validatedCloudProfileField(String field, Object? raw) {
+    if (['name', 'idNo', 'email'].contains(field)) {
+      if (raw is! String) return null;
+      final value = raw.trim();
+      if (field == 'name' && !ProfileInputValidator.isValidName(value)) {
+        return null;
+      }
+      if (field == 'idNo' && !ProfileInputValidator.isValidId(value)) {
+        return null;
+      }
+      if (field == 'email' && !ProfileInputValidator.isValidEmail(value)) {
+        return null;
+      }
+      return value;
+    }
+
+    final max = field == 'rate'
+        ? ProfileInputValidator.maxOtRate
+        : field == 'basic'
+            ? ProfileInputValidator.maxBasicSalary
+            : field == 'allowance'
+                ? ProfileInputValidator.maxAllowance
+                : -1;
+    if (max < 0) return null;
+    return ProfileInputValidator.parseNonNegativeFinite(
+      raw?.toString() ?? '',
+      max: max,
+    );
+  }
+
   static String _profileKey([String? userId]) => 'profile_${userId ?? uid}';
   static String _photoPathKey([String? userId]) => 'ot_profile_photo_path_${userId ?? uid}';
   static String _pendingPhotoKey([String? userId]) => 'ot_pending_profile_photo_${userId ?? uid}';
@@ -677,6 +708,10 @@ class DatabaseService {
       }
 
       final localValue = local[day];
+      if (queue.containsKey('users/$userId/profile')) {
+        outcome = const RestoreItemResult(skipped: true);
+        return;
+      }
       if (queue.containsKey(path)) {
         final pending = queue[path];
         if (pending is! Map || pending['operation'] != 'setIfAbsent') {
@@ -875,16 +910,20 @@ class DatabaseService {
       }
 
       if (cloudReadable && cloudExists) {
-        if (missing && cloudValue != null) {
-          local[field] = cloudValue;
+        final authoritativeValue =
+            _validatedCloudProfileField(field, cloudValue);
+        if (authoritativeValue == null) {
+          outcome = const RestoreItemResult(skipped: true);
+          return;
+        }
+        if (current != authoritativeValue) {
+          local[field] = authoritativeValue;
           if (!await prefs.setString(cacheKey, jsonEncode(local))) {
-            throw StateError('Could not cache cloud profile field $field');
+            throw StateError('Could not reconcile cloud profile field $field');
           }
           outcome = const RestoreItemResult(restored: true);
-        } else if (!missing) {
-          outcome = const RestoreItemResult(alreadyPresent: true);
         } else {
-          outcome = const RestoreItemResult(skipped: true);
+          outcome = const RestoreItemResult(alreadyPresent: true);
         }
         return;
       }
