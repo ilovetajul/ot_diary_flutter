@@ -13,6 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/user_profile.dart';
 import '../utils/ot_entry_validator.dart';
 import '../utils/ot_backup_merger.dart';
+import '../utils/backup_settings_merger.dart';
 import '../utils/profile_input_validator.dart';
 import '../utils/holiday_restore_reconciler.dart';
 import '../utils/restore_summary.dart';
@@ -432,97 +433,53 @@ class ExtraTools {
     }
 
     // Preserve the exact durable queue in the backup, without credentials.
-    // Its operations are also applied to the consolidated OT/profile data.
+    // Merge its settings using the same cloud-wins / setIfAbsent semantics as
+    // restore. This prevents stale local values from overriding cloud data.
     final pendingOperations = <Map<String, dynamic>>[];
+    final mergerQueue = <String, dynamic>{};
     final decodedQueue = await DatabaseService.pendingQueueSnapshot(userId: uid);
     if (account != uid) throw StateError('Account changed');
     for (final entry in decodedQueue.entries) {
-        final path = '${entry.key}';
-        if (!path.startsWith('users/$uid/')) {
-          throw const FormatException('Pending queue contains a foreign account path.');
-        }
-        if (entry.value is! Map) {
-          throw const FormatException('Pending queue operation malformed.');
-        }
-        final item = Map<String, dynamic>.from(entry.value as Map);
-        final operation = item['operation'];
-        if (!['set', 'setIfAbsent', 'update', 'remove'].contains(operation)) {
-          throw const FormatException('Pending queue operation is unknown.');
-        }
-        pendingOperations.add(<String, dynamic>{
-          'path': path,
-          'operation': operation,
-          if (operation != 'remove')
-            'value': path == 'users/$uid/profile' && item['value'] is Map
-                ? _safeProfile(item['value'] as Map)
-                : item['value'],
-        });
-        if (path == 'users/$uid/profile' &&
-            operation == 'update' &&
-            item['value'] is Map) {
-          profile = <String, dynamic>{
-            ...?profile,
-            ..._safeProfile(item['value'] as Map),
-          };
-        }
-        final profileFieldPrefix = 'users/$uid/profile/';
-        if (path.startsWith(profileFieldPrefix)) {
-          final field = path.substring(profileFieldPrefix.length);
-          if (!['name', 'idNo', 'basic', 'allowance', 'rate', 'email'].contains(field)) {
-            throw const FormatException('Pending profile field is not supported');
-          }
-          if (operation == 'remove') {
-            profile?.remove(field);
-          } else {
-            profile = <String, dynamic>{
-              ...?profile,
-              field: item['value'],
-            };
-          }
-          continue;
-        }
-        final targetPathPrefix = 'users/$uid/settings/monthlyTargets/';
-        if (path.startsWith(targetPathPrefix)) {
-          final month = path.substring(targetPathPrefix.length);
-          if (!validMonth(month)) continue;
-          if (operation == 'remove') {
-            cloudTargets.remove(month);
-          } else {
-            final hours = double.tryParse('${item['value']}');
-            if (hours == null || !hours.isFinite || hours <= 0 || hours > 744) {
-              throw const FormatException('Pending target value is invalid.');
-            }
-            cloudTargets[month] = hours;
-          }
-          continue;
-        }
-        final holidayPathPrefix = 'users/$uid/settings/holidays/';
-        if (path.startsWith(holidayPathPrefix)) {
-          final parts = path.substring(holidayPathPrefix.length).split('/');
-          if (parts.length != 2 || !validMonth(parts[0])) continue;
-          final date = parts[1];
-          final dateParts = date.split('_');
-          if (dateParts.length != 3 ||
-              !OtEntryValidator.isValidDate(
-                int.tryParse(dateParts[0]) ?? 0,
-                int.tryParse(dateParts[1]) ?? 0,
-                int.tryParse(dateParts[2]) ?? 0,
-              )) throw const FormatException('Pending holiday date is invalid.');
-          if (operation == 'remove' || item['value'] == false) {
-            cloudHolidays.remove(date);
-            cloudHolidayTombstones.add(date);
-          } else if (item['value'] == true) {
-            cloudHolidays.add(date);
-            cloudHolidayTombstones.remove(date);
-          } else {
-            throw const FormatException('Pending holiday value is invalid.');
-          }
-          continue;
-        }
-        // OT queue entries are merged below by OtBackupMerger, including
-        // setIfAbsent semantics. Other operation types were handled above.
-        if (path.startsWith('users/$uid/ot/')) continue;
+      final path = '${entry.key}';
+      if (!path.startsWith('users/$uid/')) {
+        throw const FormatException('Pending queue contains a foreign account path.');
+      }
+      if (entry.value is! Map) {
+        throw const FormatException('Pending queue operation malformed.');
+      }
+      final item = Map<String, dynamic>.from(entry.value as Map);
+      final operation = item['operation'];
+      if (!['set', 'setIfAbsent', 'update', 'remove'].contains(operation)) {
+        throw const FormatException('Pending queue operation is unknown.');
+      }
+
+      final safeItem = Map<String, dynamic>.from(item);
+      if (path == 'users/$uid/profile' &&
+          operation == 'update' &&
+          item['value'] is Map) {
+        safeItem['value'] = _safeProfile(item['value'] as Map);
+      }
+      mergerQueue[path] = safeItem;
+
+      pendingOperations.add(<String, dynamic>{
+        'path': path,
+        'operation': operation,
+        if (operation != 'remove')
+          'value': path == 'users/$uid/profile' && item['value'] is Map
+              ? _safeProfile(item['value'] as Map)
+              : item['value'],
+      });
     }
+
+    final mergedSettings = BackupSettingsMerger.merge(
+      userId: uid,
+      profile: profile,
+      cloudTargets: cloudTargets,
+      cloudHolidays: cloudHolidays,
+      cloudHolidayTombstones: cloudHolidayTombstones,
+      pendingQueue: mergerQueue,
+    );
+    profile = mergedSettings.profile;
 
     final ot = OtBackupMerger.merge(
       cloudOt: cloudOt,
@@ -531,18 +488,20 @@ class ExtraTools {
       userId: uid,
     );
 
-    final targets = Map<String, double>.from(cloudTargets);
+    final targets = Map<String, double>.from(mergedSettings.targets);
     final targetPrefix = 'ot_target_${uid}_';
     for (final key in prefs.getKeys().where((key) => key.startsWith(targetPrefix))) {
       final month = key.substring(targetPrefix.length);
       final value = prefs.getDouble(key);
-      if (validMonth(month) && value != null && value.isFinite && value > 0 && value <= 744) {
+      if (validMonth(month) &&
+          !mergedSettings.removedTargets.contains(month) &&
+          value != null && value.isFinite && value > 0 && value <= 744) {
         targets.putIfAbsent(month, () => value);
       }
     }
-    final holidaysSet = Set<String>.from(cloudHolidays)
+    final holidaysSet = Set<String>.from(mergedSettings.holidays)
       ..addAll(prefs.getStringList('ot_holidays_$uid') ?? <String>[])
-      ..removeAll(cloudHolidayTombstones);
+      ..removeAll(mergedSettings.holidayTombstones);
     final holidays = holidaysSet.toList();
     final pendingPhoto = prefs.getString('ot_pending_profile_photo_$uid');
     final hasPendingPhoto = pendingPhoto != null && pendingPhoto.isNotEmpty;
