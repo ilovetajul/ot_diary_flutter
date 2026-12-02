@@ -74,3 +74,18 @@ Run #168 completed SUCCESS: Analyze PASS; 20 Flutter tests PASS; coverage PASS; 
 Artifacts: [Debug APK](https://github.com/ilovetajul/ot_diary_flutter/actions/runs/46433897559/artifacts/15386113201) · [Unsigned release-mode APK](https://github.com/ilovetajul/ot_diary_flutter/actions/runs/46433897559/artifacts/15385663362) · [pubspec.lock artifact](https://github.com/ilovetajul/ot_diary_flutter/actions/runs/46433897559/artifacts/15386721708) · [Coverage](https://github.com/ilovetajul/ot_diary_flutter/actions/runs/46433897559/artifacts/15386697094).
 
 Safe Build Run #227 failed only at the explicit Production release gate: missing private keystore or matching certificate verification. Debug and unsigned release-mode artifacts were built/uploaded. No production-signed APK was created. This evidence is for source commit 84a593fe; later report-only commits have fresh CI pending.
+
+
+## 2.2.4 source audit update — 2026-12-02
+
+- Reviewed the current Realtime Database and Storage Rules source, CI permissions, release-signing workflow, backup export filtering, and UID-scoped restore paths.
+- Realtime Database source rules deny root access and scope each user's data to the authenticated matching UID. Profile fields, OT hours/calendar dates, monthly targets, and holiday records have validation rules.
+- Storage source rules scope profile images to the matching UID and restrict accepted filenames, declared MIME types, and uploads to under 5 MiB. The rules validate declared content type, not the binary image signature; client-side signature checks are not a substitute for server-side byte inspection against a malicious client.
+- Firebase Rules Emulator job on CI Run #46934329035: **PASS** (13/13 checks). This is emulator evidence only.
+- CI workflows use read-only repository permissions and checkout with persisted credentials disabled. No private signing material is stored in source.
+- Safe APK Build Run #46931082626 reported production signing **BLOCKED** because the required signing secrets were unavailable; certificate verification was skipped and the uploaded release-mode APK is unsigned.
+- Android integration/Backup-Restore emulator tests are not yet verified. The previous run failed before any test assertion ran; the current run adds VM-service/Android logcat diagnostics and is still in progress.
+- Physical-device validation is not possible in CI and remains pending on a separate test Android device.
+- Live Firebase Rules have not been deployed or independently inspected. No production data was changed.
+
+**Current security decision: PARTIALLY VERIFIED — production release remains NO-GO** until Android integration/regression, physical-device validation, live Firebase Rules verification, and matching production certificate signing are complete.
