@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:ot_diary/firebase_options.dart';
 import 'package:ot_diary/services/database_service.dart';
 import 'package:ot_diary/services/extra_tools.dart';
+import 'package:ot_diary/models/user_profile.dart';
 
 Future<void> _waitUntil(
   Future<bool> Function() condition,
@@ -398,6 +399,59 @@ void main() {
     expect((await cloudHolidayTombstone.get()).value, false);
     expect((await cloudName.get()).value, 'Cloud Name');
     expect((await cloudRate.get()).value, 80);
+  });
+
+  testWidgets(
+      'keeps OT restore independent of a pending whole-profile update',
+      (tester) async {
+    database.goOffline();
+    await _waitUntil(
+      () async => !DatabaseService.isOnline,
+      'Realtime Database offline state before profile and OT queue test',
+    );
+
+    await DatabaseService.saveProfile(
+      UserProfile(
+        name: 'Queue Guard User',
+        idNo: 'QUEUE-01',
+        basic: 1000,
+        allowance: 100,
+        rate: 10,
+        email: 'queue-guard@example.test',
+      ),
+    );
+    expect(await DatabaseService.hasPendingChanges(), isTrue);
+
+    final outcome = await DatabaseService.queueRestoreMissingOTDay(
+      2026,
+      12,
+      15,
+      4.5,
+    );
+    expect(outcome.restored, isTrue);
+    expect(outcome.queued, isTrue);
+    expect(
+      await DatabaseService.getMonthData(2026, 12),
+      containsPair(15, 4.5),
+    );
+
+    database.goOnline();
+    await _waitUntil(
+      () async => DatabaseService.isOnline,
+      'Realtime Database reconnection after profile and OT queue test',
+    );
+    final cloudProfileName = database.ref('users/$userId/profile/name');
+    final cloudOtDay = database.ref('users/$userId/ot/2026_12/15');
+    await _waitUntil(() async {
+      final profile = await cloudProfileName.get();
+      final ot = await cloudOtDay.get();
+      return profile.value == 'Queue Guard User' &&
+          ot.value == 4.5 &&
+          !await DatabaseService.hasPendingChanges();
+    }, 'whole-profile update and independent OT restore synchronization');
+
+    expect((await cloudProfileName.get()).value, 'Queue Guard User');
+    expect((await cloudOtDay.get()).value, 4.5);
   });
 
   testWidgets('isolates offline OT queues when switching Firebase accounts',
