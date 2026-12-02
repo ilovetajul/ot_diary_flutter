@@ -311,7 +311,7 @@ jobs:
           disable-animations: true
           script: |
             adb devices
-            npx firebase emulators:exec --project demo-otdiary --only auth,database "flutter test --coverage integration_test/database_service_emulator_test.dart -d emulator-5554"
+            npx firebase emulators:exec --project demo-otdiary --only auth,database "flutter drive --driver=test_driver/integration_test.dart --target=integration_test/database_service_emulator_test.dart -d emulator-5554"
 
       - name: Upload DatabaseService integration coverage
         if: always()
