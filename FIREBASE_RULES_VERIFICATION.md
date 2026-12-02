@@ -35,3 +35,10 @@ Run #168 completed SUCCESS: Analyze PASS; 20 Flutter tests PASS; coverage PASS; 
 Artifacts: [Debug APK](https://github.com/ilovetajul/ot_diary_flutter/actions/runs/46433897559/artifacts/15386113201) · [Unsigned release-mode APK](https://github.com/ilovetajul/ot_diary_flutter/actions/runs/46433897559/artifacts/15385663362) · [pubspec.lock artifact](https://github.com/ilovetajul/ot_diary_flutter/actions/runs/46433897559/artifacts/15386721708) · [Coverage](https://github.com/ilovetajul/ot_diary_flutter/actions/runs/46433897559/artifacts/15386697094).
 
 Safe Build Run #227 failed only at the explicit Production release gate: missing private keystore or matching certificate verification. Debug and unsigned release-mode artifacts were built/uploaded. No production-signed APK was created. This evidence is for source commit 84a593fe; later report-only commits have fresh CI pending.
+
+
+## 2.2.4 Emulator verification — 2026-12-02
+
+CI Run #46934329035 completed the Firebase Rules job successfully: **13 PASS, 0 FAIL**. Coverage includes unauthenticated access denial, own/foreign UID database access, profile limits, OT hour/date/leap-day checks, monthly target limits, holiday add/tombstone/calendar checks, owner profile-photo upload, foreign UID upload denial, filename/MIME validation, 5 MiB size boundary, and unauthenticated upload denial.
+
+**Important boundary:** this validates the committed Rules files in Firebase Emulators only. It does not prove that the same Rules are deployed to the live Firebase project. Live Rules remain NOT DEPLOYED / NOT VERIFIED; no production data was written or changed.
