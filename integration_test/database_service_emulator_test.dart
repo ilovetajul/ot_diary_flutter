@@ -44,9 +44,9 @@ void main() {
       ),
     );
 
-    await FirebaseAuth.instance.useAuthEmulator('10.0.2.2', 9099);
+    await FirebaseAuth.instance.useAuthEmulator('127.0.0.1', 9099);
     database = FirebaseDatabase.instance;
-    database.useDatabaseEmulator('10.0.2.2', 9000);
+    database.useDatabaseEmulator('127.0.0.1', 9000);
 
     await FirebaseAuth.instance.signInAnonymously();
     userId = FirebaseAuth.instance.currentUser!.uid;
