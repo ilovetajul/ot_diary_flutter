@@ -708,10 +708,6 @@ class DatabaseService {
       }
 
       final localValue = local[day];
-      if (queue.containsKey('users/$userId/profile')) {
-        outcome = const RestoreItemResult(skipped: true);
-        return;
-      }
       if (queue.containsKey(path)) {
         final pending = queue[path];
         if (pending is! Map || pending['operation'] != 'setIfAbsent') {
@@ -823,19 +819,44 @@ class DatabaseService {
     }, userId: userId);
   }
 
-  static Future<void> _reconcileRestoredProfileCache(String userId,String path,Object? queuedValue,Object? cloudValue) async {
-    const allowed={'name','idNo','basic','allowance','rate','email'};
-    final prefix='users/$userId/profile/';
-    if(!path.startsWith(prefix)||cloudValue==null)return;
-    final field=path.substring(prefix.length);if(!allowed.contains(field))return;
-    await _withQueueLock<void>((queue,prefs) async {
-      if(_auth.currentUser?.uid!=userId)return;
-      final raw=prefs.getString(_profileKey(userId));if(raw==null||raw.isEmpty)return;
-      final local=Map<String,dynamic>.from(jsonDecode(raw) as Map);
-      if(!ProfileRestoreReconciler.shouldAdoptCloudValue(cachedValue:local[field],queuedValue:queuedValue,cloudValue:cloudValue))return;
-      local[field]=cloudValue;
-      if(!await prefs.setString(_profileKey(userId),jsonEncode(local)))throw StateError('Could not reconcile restored profile cache');
-    },userId:userId);
+  static Future<void> _reconcileRestoredProfileCache(
+    String userId,
+    String path,
+    Object? queuedValue,
+    Object? cloudValue,
+  ) async {
+    const allowed = {'name', 'idNo', 'basic', 'allowance', 'rate', 'email'};
+    final prefix = 'users/$userId/profile/';
+    if (!path.startsWith(prefix) || cloudValue == null) return;
+
+    final field = path.substring(prefix.length);
+    if (!allowed.contains(field)) return;
+    final expectedQueuedValue =
+        _validatedCloudProfileField(field, queuedValue);
+    final authoritativeValue =
+        _validatedCloudProfileField(field, cloudValue);
+    if (expectedQueuedValue == null || authoritativeValue == null) return;
+
+    await _withQueueLock<void>((queue, prefs) async {
+      if (_auth.currentUser?.uid != userId) return;
+      final raw = prefs.getString(_profileKey(userId));
+      if (raw == null || raw.isEmpty) return;
+
+      final local = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+      final cachedValue = _validatedCloudProfileField(field, local[field]);
+      if (!ProfileRestoreReconciler.shouldAdoptCloudValue(
+        cachedValue: cachedValue,
+        queuedValue: expectedQueuedValue,
+        cloudValue: authoritativeValue,
+      )) {
+        return;
+      }
+
+      local[field] = authoritativeValue;
+      if (!await prefs.setString(_profileKey(userId), jsonEncode(local))) {
+        throw StateError('Could not reconcile restored profile cache');
+      }
+    }, userId: userId);
   }
 
   /// Restore only a missing field. Existing cloud values win over backup data.
@@ -885,16 +906,30 @@ class DatabaseService {
       }
 
       final current = local[field];
-      final missing = current == null || (current is String && current.trim().isEmpty);
+      final currentIsValid = _validatedCloudProfileField(field, current) != null;
+      final missing = current == null ||
+          (current is String && current.trim().isEmpty) ||
+          !currentIsValid;
+      // A whole-profile save represents a newer user edit. Do not layer a
+      // backup field restore over that pending profile update.
+      if (queue.containsKey('users/$userId/profile')) {
+        outcome = const RestoreItemResult(skipped: true);
+        return;
+      }
       if (queue.containsKey(path)) {
         final pending = queue[path];
         if (pending is! Map || pending['operation'] != 'setIfAbsent') {
           outcome = const RestoreItemResult(skipped: true);
           return;
         }
-        final pendingValue = pending['value'];
+        final pendingValue =
+            _validatedCloudProfileField(field, pending['value']);
+        if (pendingValue == null) {
+          outcome = const RestoreItemResult(skipped: true);
+          return;
+        }
         var cached = false;
-        if (missing && pendingValue != null) {
+        if (missing) {
           local[field] = pendingValue;
           if (!await prefs.setString(cacheKey, jsonEncode(local))) {
             throw StateError('Could not recover pending restored profile field $field');
