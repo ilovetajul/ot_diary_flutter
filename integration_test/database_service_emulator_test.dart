@@ -293,6 +293,113 @@ void main() {
     expect(cached['rate'], 60);
   });
 
+  testWidgets(
+      'restores missing backup data and reconciles authoritative cloud values',
+      (tester) async {
+    final cloudOt = database.ref('users/$userId/ot/2027_01/11');
+    final cloudTarget = database
+        .ref('users/$userId/settings/monthlyTargets/2027_01');
+    final cloudHolidayTombstone = database
+        .ref('users/$userId/settings/holidays/2027_01/2027_01_26');
+    final cloudName = database.ref('users/$userId/profile/name');
+    final cloudRate = database.ref('users/$userId/profile/rate');
+
+    await cloudOt.set(6.5);
+    await cloudTarget.set(150);
+    await cloudHolidayTombstone.set(false);
+    await cloudName.set('Cloud Name');
+    await cloudRate.set(80);
+
+    await preferences.setString(
+      'ot_${userId}_2027_01',
+      jsonEncode({'11': 3.0}),
+    );
+    await preferences.setDouble('ot_target_${userId}_2027_01', 120);
+    await preferences.setStringList(
+      'ot_holidays_$userId',
+      ['2027_01_26'],
+    );
+    await preferences.setString(
+      'profile_$userId',
+      jsonEncode({'name': 'Stale Name', 'rate': 70.0}),
+    );
+
+    final backup = <String, dynamic>{
+      'format': 'ot-diary-backup-v1',
+      'uid': userId,
+      'complete': false,
+      'status': 'PARTIAL',
+      'profile': {
+        'name': 'Backup Name',
+        'idNo': 'RESTORE-01',
+        'basic': 12000,
+        'allowance': 1000,
+        'rate': 60,
+        'email': 'restore@example.test',
+      },
+      'ot': {
+        '2027_01': {'10': 2.5, '11': 3.5},
+      },
+      'targets': {
+        '2027_01': 100,
+        '2027_02': 130,
+      },
+      'holidays': ['2027_01_25', '2027_01_26'],
+      'pendingOperations': <Map<String, dynamic>>[],
+    };
+
+    final summary = await ExtraTools.restoreMissing(backup);
+    expect(summary.otRecords, 1);
+    expect(summary.targets, greaterThanOrEqualTo(1));
+    expect(summary.holidays, 1);
+    expect(summary.profileFields, greaterThanOrEqualTo(1));
+
+    await _waitUntil(
+      () async => !await DatabaseService.hasPendingChanges(),
+      'full backup restore queue synchronization',
+    );
+
+    final restoredMonth = await DatabaseService.getMonthData(2027, 1);
+    expect(restoredMonth, containsPair(10, 2.5));
+    expect(restoredMonth, containsPair(11, 6.5));
+    expect(preferences.getDouble('ot_target_${userId}_2027_01'), 150);
+    expect(preferences.getDouble('ot_target_${userId}_2027_02'), 130);
+
+    final cachedProfile =
+        jsonDecode(preferences.getString('profile_$userId')!) as Map;
+    expect(cachedProfile['name'], 'Cloud Name');
+    expect(cachedProfile['rate'], 80);
+    expect(cachedProfile['idNo'], 'RESTORE-01');
+    expect(cachedProfile['basic'], 12000);
+    expect(cachedProfile['allowance'], 1000);
+    expect(cachedProfile['email'], 'restore@example.test');
+
+    final holidays = preferences.getStringList('ot_holidays_$userId')!;
+    expect(holidays, contains('2027_01_25'));
+    expect(holidays, isNot(contains('2027_01_26')));
+
+    expect((await database.ref('users/$userId/ot/2027_01/10').get()).value, 2.5);
+    expect((await cloudOt.get()).value, 6.5);
+    expect((await cloudTarget.get()).value, 150);
+    expect(
+      (await database
+              .ref('users/$userId/settings/monthlyTargets/2027_02')
+              .get())
+          .value,
+      130,
+    );
+    expect(
+      (await database
+              .ref('users/$userId/settings/holidays/2027_01/2027_01_25')
+              .get())
+          .value,
+      true,
+    );
+    expect((await cloudHolidayTombstone.get()).value, false);
+    expect((await cloudName.get()).value, 'Cloud Name');
+    expect((await cloudRate.get()).value, 80);
+  });
+
   testWidgets('isolates offline OT queues when switching Firebase accounts',
       (tester) async {
     const password = 'TestPass123!';
