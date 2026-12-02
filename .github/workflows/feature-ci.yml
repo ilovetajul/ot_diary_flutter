@@ -302,12 +302,15 @@ jobs:
           # versions require explicit opt-in before using TCG software CPU emulation.
           ANDROID_I_WANT_MY_TCG: "yes"
         with:
-          api-level: 35
+          # API 30 is sufficient for the app's minSdk and Firebase SDKs.
+          # The hosted runner has no KVM; a smaller image and software renderer
+          # reduce TCG/graphics pressure that previously crashed Package Manager.
+          api-level: 30
           target: google_apis
           arch: x86_64
-          cores: 4
+          cores: 2
           emulator-boot-timeout: 900
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics
+          emulator-options: -no-window -gpu off -no-snapshot -noaudio -no-boot-anim -no-metrics
           disable-animations: true
           script: |
             set -euo pipefail
