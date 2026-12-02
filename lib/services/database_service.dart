@@ -103,7 +103,7 @@ class DatabaseService {
             ? ProfileInputValidator.maxBasicSalary
             : field == 'allowance'
                 ? ProfileInputValidator.maxAllowance
-                : -1;
+                : -1.0;
     if (max < 0) return null;
     return ProfileInputValidator.parseNonNegativeFinite(
       raw?.toString() ?? '',
