@@ -138,5 +138,24 @@ void main() {
       expect(result.holidays, {'2026_12_26'});
       expect(result.holidayTombstones, {'2026_12_25'});
     });
+
+  test('exposes target deletions so stale local cache cannot resurrect them', () {
+    final result = BackupSettingsMerger.merge(
+      userId: 'user-a',
+      profile: null,
+      cloudTargets: {'2026_12': 120.0},
+      cloudHolidays: {},
+      cloudHolidayTombstones: {},
+      pendingQueue: {
+        'users/user-a/settings/monthlyTargets/2026_12': {
+          'operation': 'remove',
+          'value': null,
+        },
+      },
+    );
+
+    expect(result.targets, isEmpty);
+    expect(result.removedTargets, {'2026_12'});
+  });
   });
 }
