@@ -12,6 +12,7 @@ import 'package:ot_diary/firebase_options.dart';
 import 'package:ot_diary/models/user_profile.dart';
 import 'package:ot_diary/services/database_service.dart';
 import 'package:ot_diary/services/extra_tools.dart';
+import 'package:ot_diary/services/registration_recovery_service.dart';
 
 Future<void> _waitUntil(
   Future<bool> Function() condition,
@@ -658,5 +659,88 @@ void main() {
     final monthA = await DatabaseService.getMonthData(2026, 12);
     expect(monthA, containsPair(8, 5.5));
     expect(monthA.containsKey(9), isFalse);
+  });
+
+  testWidgets('recovers an unbound email draft after account creation crash',
+      (tester) async {
+    const password = 'RecoveryPass123!';
+    final suffix = DateTime.now().millisecondsSinceEpoch;
+    final email = 'ot-diary-recovery-$suffix@example.test';
+    final profile = UserProfile(
+      name: 'Recovery User',
+      idNo: 'REC-$suffix',
+      basic: 12000,
+      allowance: 1000,
+      rate: 60,
+      email: email,
+    );
+
+    await DatabaseService.onLogout();
+    await FirebaseAuth.instance.signOut();
+
+    // Simulate a process death after saveDraft() but before bindDraftToUid().
+    await RegistrationRecoveryService.saveDraft(email, profile);
+    final created = await FirebaseAuth.instance.createUserWithEmailAndPassword(
+      email: email,
+      password: password,
+    );
+    final createdUid = created.user!.uid;
+    await FirebaseAuth.instance.signOut();
+    await FirebaseAuth.instance.signInWithEmailAndPassword(
+      email: email,
+      password: password,
+    );
+    expect(FirebaseAuth.instance.currentUser!.uid, createdUid);
+
+    final recovered =
+        await RegistrationRecoveryService.recoverForSignedInUser();
+    expect(recovered?.name, 'Recovery User');
+    expect(recovered?.email, email);
+
+    final cloudProfile = database.ref('users/$createdUid/profile');
+    await _waitUntil(
+      () async => (await cloudProfile.child('name').get()).value == 'Recovery User',
+      'recovered registration profile synchronization',
+    );
+    expect((await cloudProfile.child('email').get()).value, email);
+  });
+
+  testWidgets('does not claim a registration draft bound to another UID',
+      (tester) async {
+    const password = 'RecoveryPass123!';
+    final suffix = DateTime.now().millisecondsSinceEpoch;
+    final email = 'ot-diary-uid-guard-$suffix@example.test';
+    final profile = UserProfile(
+      name: 'Foreign Draft',
+      idNo: 'UID-$suffix',
+      basic: 9000,
+      allowance: 500,
+      rate: 45,
+      email: email,
+    );
+
+    await DatabaseService.onLogout();
+    await FirebaseAuth.instance.signOut();
+
+    final emailKey = 'ot_registration_draft_email_${base64Url.encode(utf8.encode(email)).replaceAll('=', '')}';
+    await preferences.setString(
+      emailKey,
+      jsonEncode(<String, dynamic>{
+        'uid': userId,
+        'profile': profile.toMap(),
+      }),
+    );
+
+    final created = await FirebaseAuth.instance.createUserWithEmailAndPassword(
+      email: email,
+      password: password,
+    );
+    final currentUid = created.user!.uid;
+    expect(currentUid, isNot(userId));
+
+    final recovered =
+        await RegistrationRecoveryService.recoverForSignedInUser();
+    expect(recovered, isNull);
+    expect(await database.ref('users/$currentUid/profile').get().then((s) => s.exists), isFalse);
   });
 }
