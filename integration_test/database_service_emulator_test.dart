@@ -658,9 +658,11 @@ void main() {
       return cloudB.value == 6.5 && !pendingB;
     }, 'second account queue synchronization');
     expect((await dayB.get()).value, 6.5);
-    expect((await dayA.get()).exists, isFalse);
-    expect((await targetA.get()).exists, isFalse);
-    expect((await holidayA.get()).exists, isFalse);
+    // Do not read UID-A cloud paths while authenticated as UID-B: Firebase
+    // correctly rejects cross-account reads. Verify UID-B's local cache and
+    // queue isolation here, then inspect UID-A paths only after signing back in.
+    expect(await DatabaseService.getMonthData(2026, 12), containsPair(9, 6.5));
+    expect(await DatabaseService.hasPendingChanges(), isFalse);
 
     await DatabaseService.onLogout();
     await FirebaseAuth.instance.signOut();
