@@ -4,7 +4,7 @@ set -euo pipefail
 DIAGNOSTICS_DIR="$RUNNER_TEMP/ot-diary-integration-diagnostics"
 mkdir -p "$DIAGNOSTICS_DIR"
 
-for port in 9099 9000; do
+for port in 9099 9000 9199; do
   echo "Checking Firebase emulator port $port..."
   for attempt in $(seq 1 30); do
     if timeout 1 bash -c "</dev/tcp/127.0.0.1/$port" 2>/dev/null; then
