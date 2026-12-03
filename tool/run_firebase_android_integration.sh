@@ -23,7 +23,7 @@ done
 adb logcat -c || true
 
 set +e
-flutter test --no-pub --disable-dds integration_test/database_service_emulator_test.dart \
+flutter test --no-pub --no-dds integration_test/database_service_emulator_test.dart \
   -d emulator-5554 --reporter expanded 2>&1 \
   | tee "$DIAGNOSTICS_DIR/flutter-test.log"
 test_status=$?
