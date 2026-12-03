@@ -747,6 +747,51 @@ void main() {
     expect(await database.ref('users/$currentUid/profile').get().then((s) => s.exists), isFalse);
   });
 
+  testWidgets('does not overwrite an earlier unbound recovery draft',
+      (tester) async {
+    const password = 'RecoveryPass123!';
+    final suffix = DateTime.now().millisecondsSinceEpoch;
+    final email = 'ot-diary-preserve-draft-$suffix@example.test';
+    final original = UserProfile(
+      name: 'Original Draft',
+      idNo: 'ORIG-$suffix',
+      basic: 11000,
+      allowance: 700,
+      rate: 55,
+      email: email,
+    );
+    final replacement = UserProfile(
+      name: 'Replacement Draft',
+      idNo: 'REPL-$suffix',
+      basic: 15000,
+      allowance: 900,
+      rate: 75,
+      email: email,
+    );
+
+    await DatabaseService.onLogout();
+    await FirebaseAuth.instance.signOut();
+    await RegistrationRecoveryService.saveDraft(email, original);
+    await expectLater(
+      RegistrationRecoveryService.saveDraft(email, replacement),
+      throwsStateError,
+    );
+
+    await FirebaseAuth.instance.createUserWithEmailAndPassword(
+      email: email,
+      password: password,
+    );
+    await FirebaseAuth.instance.signOut();
+    await FirebaseAuth.instance.signInWithEmailAndPassword(
+      email: email,
+      password: password,
+    );
+    final recovered =
+        await RegistrationRecoveryService.recoverForSignedInUser();
+    expect(recovered?.name, 'Original Draft');
+    expect(recovered?.idNo, 'ORIG-$suffix');
+  });
+
   testWidgets('recovers a missing pending profile photo after reselection',
       (tester) async {
     final currentUid = FirebaseAuth.instance.currentUser!.uid;
