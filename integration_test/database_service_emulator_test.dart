@@ -185,30 +185,33 @@ void main() {
         return 155;
       },
     );
-    await enteredMutation.future;
+    try {
+      await enteredMutation.future;
 
-    var snapshotFinished = false;
-    final snapshotFuture = DatabaseService.localBackupState(userId: userId)
-        .then((state) {
-      snapshotFinished = true;
-      return state;
-    });
-    await Future<void>.delayed(const Duration(milliseconds: 100));
-    expect(snapshotFinished, isFalse);
+      var snapshotFinished = false;
+      final snapshotFuture = DatabaseService.localBackupState(userId: userId)
+          .then((state) {
+        snapshotFinished = true;
+        return state;
+      });
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(snapshotFinished, isFalse);
 
-    releaseMutation.complete();
-    await write;
-    final state = await snapshotFuture;
-    final local = state['preferences'] as Map;
-    final queue = state['pendingQueue'] as Map;
-    expect(local[localKey], 155.0);
-    expect((queue[path] as Map)['value'], 155);
-
-    database.goOnline();
-    await _waitUntil(
-      () async => DatabaseService.isOnline,
-      'Realtime Database reconnection after atomic snapshot test',
-    );
+      releaseMutation.complete();
+      await write;
+      final state = await snapshotFuture;
+      final local = state['preferences'] as Map;
+      final queue = state['pendingQueue'] as Map;
+      expect(local[localKey], 155.0);
+      expect((queue[path] as Map)['value'], 155);
+    } finally {
+      if (!releaseMutation.isCompleted) releaseMutation.complete();
+      database.goOnline();
+      await _waitUntil(
+        () async => DatabaseService.isOnline,
+        'Realtime Database reconnection after atomic snapshot test',
+      );
+    }
     await _waitUntil(
       () async => !await DatabaseService.hasPendingChanges(),
       'atomic snapshot test queue synchronization',
