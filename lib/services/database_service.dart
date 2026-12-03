@@ -185,6 +185,32 @@ class DatabaseService {
     }, userId: operationUid);
   }
 
+  /// Captures UID-owned local preferences and the durable queue under the
+  /// same transaction lock. Backup export uses this to avoid mixed snapshots.
+  static Future<Map<String, dynamic>> localBackupState({
+    String? userId,
+  }) async {
+    final operationUid = userId ?? _auth.currentUser?.uid;
+    if (operationUid == null || _auth.currentUser?.uid != operationUid) {
+      throw StateError('Account changed');
+    }
+    return _withQueueLock<Map<String, dynamic>>((queue, prefs) async {
+      if (_auth.currentUser?.uid != operationUid) {
+        throw StateError('Account changed');
+      }
+      final localPreferences = <String, Object?>{};
+      for (final key in prefs.getKeys()) {
+        if (LocalQueueTransactionStore.isUserDataKey(key, operationUid)) {
+          localPreferences[key] = prefs.get(key);
+        }
+      }
+      return <String, dynamic>{
+        'preferences': localPreferences,
+        'pendingQueue': Map<String, dynamic>.from(queue),
+      };
+    }, userId: operationUid);
+  }
+
   static Future<void> syncPendingWrites({bool force = false}) async {
     final syncUid = _auth.currentUser?.uid;
     if (syncUid == null) {
@@ -462,6 +488,7 @@ class DatabaseService {
     Object? value,
     bool remove = false,
     bool onlyIfAbsent = false,
+    Future<Object?> Function(SharedPreferences prefs)? localMutation,
   }) async {
     final userId = _auth.currentUser?.uid;
     if (userId == null || !path.startsWith('users/$userId/settings/')) {
@@ -471,9 +498,14 @@ class DatabaseService {
     await _withQueueLock<void>((queue, prefs) async {
       if (_auth.currentUser?.uid != userId) throw StateError('Account changed');
       if (!onlyIfAbsent || !queue.containsKey(path)) {
+        // The local cache mutation and its cloud operation share one journaled
+        // transaction. A backup snapshot cannot observe only half the change.
+        final queuedValue = localMutation == null
+            ? value
+            : await localMutation(prefs);
         queue[path] = <String, dynamic>{
           'operation': onlyIfAbsent ? 'setIfAbsent' : (remove ? 'remove' : 'set'),
-          'value': remove ? null : value,
+          'value': remove ? null : queuedValue,
         };
         _queueRevision++;
         queued = true;
