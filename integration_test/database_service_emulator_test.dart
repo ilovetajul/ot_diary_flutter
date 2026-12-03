@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_database/firebase_database.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -43,13 +45,14 @@ void main() {
         messagingSenderId: configured.messagingSenderId,
         projectId: projectId,
         databaseURL: 'https://$projectId-default-rtdb.firebaseio.com',
-        storageBucket: configured.storageBucket,
+        storageBucket: '$projectId.appspot.com',
       ),
     );
 
     await FirebaseAuth.instance.useAuthEmulator('127.0.0.1', 9099);
     database = FirebaseDatabase.instance;
     database.useDatabaseEmulator('127.0.0.1', 9000);
+    FirebaseStorage.instance.useStorageEmulator('127.0.0.1', 9199);
 
     await FirebaseAuth.instance.signInAnonymously();
     userId = FirebaseAuth.instance.currentUser!.uid;
@@ -742,5 +745,60 @@ void main() {
         await RegistrationRecoveryService.recoverForSignedInUser();
     expect(recovered, isNull);
     expect(await database.ref('users/$currentUid/profile').get().then((s) => s.exists), isFalse);
+  });
+
+  testWidgets('recovers a missing pending profile photo after reselection',
+      (tester) async {
+    final currentUid = FirebaseAuth.instance.currentUser!.uid;
+    final bytes = <int>[
+      0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+      0x00, 0x00, 0x00, 0x00,
+    ];
+    final firstSource = File(
+      '${Directory.systemTemp.path}/ot-diary-photo-first-$currentUid.png',
+    );
+    final replacementSource = File(
+      '${Directory.systemTemp.path}/ot-diary-photo-replacement-$currentUid.png',
+    );
+    await firstSource.writeAsBytes(bytes, flush: true);
+    await replacementSource.writeAsBytes(bytes, flush: true);
+
+    database.goOffline();
+    await _waitUntil(
+      () async => !DatabaseService.isOnline,
+      'database offline state before queuing profile photo',
+    );
+    final missingPath = await DatabaseService.saveProfilePhoto(firstSource);
+    expect(await File(missingPath).exists(), isTrue);
+    await File(missingPath).delete();
+    expect(await DatabaseService.hasPendingChanges(), isTrue);
+
+    database.goOnline();
+    await _waitUntil(
+      () async => DatabaseService.isOnline,
+      'database reconnection for missing photo recovery',
+    );
+    await _waitUntil(
+      () async => DatabaseService.syncStatusLabel.startsWith('Recovery Required'),
+      'missing profile photo recovery state',
+    );
+    expect(await DatabaseService.hasPendingChanges(), isTrue);
+
+    await DatabaseService.saveProfilePhoto(replacementSource);
+    final cloudPhotoUrl = database.ref('users/$currentUid/profile/photoUrl');
+    await _waitUntil(() async {
+      final url = await cloudPhotoUrl.get();
+      return url.value is String &&
+          (url.value as String).startsWith('http') &&
+          !await DatabaseService.hasPendingChanges();
+    }, 'replacement profile photo upload and metadata synchronization');
+
+    expect(
+      DatabaseService.syncStatusLabel.startsWith('Synced'),
+      isTrue,
+    );
+    expect((await cloudPhotoUrl.get()).value, isA<String>());
+    await firstSource.delete();
+    await replacementSource.delete();
   });
 }
