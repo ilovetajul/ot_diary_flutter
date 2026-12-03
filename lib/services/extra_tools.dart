@@ -975,7 +975,6 @@ class ExtraTools {
     final rawHolidays = backup['holidays'];
     if (restoreHolidays && rawHolidays is List) {
       final localKey = 'ot_holidays_' + uid;
-      final values = (prefs.getStringList(localKey) ?? <String>[]).toSet();
       final validDates = uniqueValidHolidayDates(rawHolidays);
       skipped += rawHolidays.length - validDates.length;
 
@@ -983,17 +982,31 @@ class ExtraTools {
         final parts = item.split('_');
         final path = 'users/' + uid + '/settings/holidays/' +
             parts[0] + '_' + parts[1] + '/' + item;
+
         if (!DatabaseService.isOnline) {
+          var addedLocally = false;
           final queued = await DatabaseService.queueUserSetting(
             path,
-            value: true,
             onlyIfAbsent: true,
+            localMutation: (lockedPrefs) async {
+              final current =
+                  (lockedPrefs.getStringList(localKey) ?? <String>[]).toSet();
+              addedLocally = current.add(item);
+              final saved = await lockedPrefs.setStringList(
+                localKey,
+                current.toList(),
+              );
+              if (!saved) {
+                throw StateError('Could not persist restored holiday ' + item);
+              }
+              return true;
+            },
           );
           if (!queued) {
             skipped++;
             continue;
           }
-          if (values.add(item)) {
+          if (addedLocally) {
             restoredHolidays++;
           } else {
             alreadyPresent++;
@@ -1005,16 +1018,29 @@ class ExtraTools {
         final cloud = await DatabaseService.readCloudSettingResult(path);
         if (!cloud.readable) {
           if (!DatabaseService.isOnline) {
+            var addedLocally = false;
             final queued = await DatabaseService.queueUserSetting(
               path,
-              value: true,
               onlyIfAbsent: true,
+              localMutation: (lockedPrefs) async {
+                final current =
+                    (lockedPrefs.getStringList(localKey) ?? <String>[]).toSet();
+                addedLocally = current.add(item);
+                final saved = await lockedPrefs.setStringList(
+                  localKey,
+                  current.toList(),
+                );
+                if (!saved) {
+                  throw StateError('Could not persist restored holiday ' + item);
+                }
+                return true;
+              },
             );
             if (!queued) {
               skipped++;
               continue;
             }
-            if (values.add(item)) {
+            if (addedLocally) {
               restoredHolidays++;
             } else {
               alreadyPresent++;
@@ -1026,11 +1052,26 @@ class ExtraTools {
         }
 
         if (cloud.exists) {
-          final added = HolidayRestoreReconciler.applyCloudValue(
-            values,
-            item,
-            cloudExists: true,
-            cloudValue: cloud.value,
+          final added = await DatabaseService.updateLocalUserData<bool>(
+            (lockedPrefs) async {
+              final current =
+                  (lockedPrefs.getStringList(localKey) ?? <String>[]).toSet();
+              final didAdd = HolidayRestoreReconciler.applyCloudValue(
+                current,
+                item,
+                cloudExists: true,
+                cloudValue: cloud.value,
+              );
+              final saved = await lockedPrefs.setStringList(
+                localKey,
+                current.toList(),
+              );
+              if (!saved) {
+                throw StateError('Could not reconcile restored holiday ' + item);
+              }
+              return didAdd;
+            },
+            userId: uid,
           );
           if (added) {
             restoredHolidays++;
@@ -1043,25 +1084,35 @@ class ExtraTools {
           continue;
         }
 
+        var addedLocally = false;
         final queued = await DatabaseService.queueUserSetting(
           path,
-          value: true,
           onlyIfAbsent: true,
+          localMutation: (lockedPrefs) async {
+            final current =
+                (lockedPrefs.getStringList(localKey) ?? <String>[]).toSet();
+            addedLocally = current.add(item);
+            final saved = await lockedPrefs.setStringList(
+              localKey,
+              current.toList(),
+            );
+            if (!saved) {
+              throw StateError('Could not persist restored holiday ' + item);
+            }
+            return true;
+          },
         );
         if (!queued) {
           skipped++;
           continue;
         }
-        if (values.add(item)) {
+        if (addedLocally) {
           restoredHolidays++;
         } else {
           alreadyPresent++;
         }
         queuedForSync++;
       }
-
-      final saved = await prefs.setStringList(localKey, values.toList());
-      if (!saved) throw StateError('Could not persist restored holiday cache');
     }
 
     if (restoreProfile) {
