@@ -27,6 +27,9 @@
           },
           "photoUrl": {
             ".validate": "newData.isString() && newData.val().length <= 2048"
+          },
+          "$other": {
+            ".validate": false
           }
         },
         "ot": {
