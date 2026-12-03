@@ -52,6 +52,12 @@ try {
     await assertSucceeds(databaseSet(databaseRef(user1Db, 'users/user1/ot/2026_11/1'), 3.5));
   });
 
+  await check('profile rejects password, token and unknown fields', async () => {
+    await assertFails(databaseSet(databaseRef(user1Db, 'users/user1/profile/password'), 'must-not-store'));
+    await assertFails(databaseSet(databaseRef(user1Db, 'users/user1/profile/refreshToken'), 'must-not-store'));
+    await assertFails(databaseSet(databaseRef(user1Db, 'users/user1/profile/unknownField'), 'not-allowed'));
+  });
+
   await check('profile numeric and text limits enforced', async () => {
     await assertSucceeds(databaseSet(databaseRef(user1Db, 'users/user1/profile/basic'), 100000000));
     await assertFails(databaseSet(databaseRef(user1Db, 'users/user1/profile/basic'), 100000001));
