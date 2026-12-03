@@ -16,8 +16,16 @@ class RegistrationRecoveryService {
 
   static Future<void> saveDraft(String email, UserProfile profile) async {
     final prefs = await SharedPreferences.getInstance();
+    final key = _emailKey(email);
+    // Never overwrite an earlier draft: it may be the only copy needed to
+    // recover an account created just before a previous process crash.
+    if (prefs.containsKey(key)) {
+      throw StateError(
+        'An existing registration recovery draft must be resolved by signing in first',
+      );
+    }
     final saved = await prefs.setString(
-      _emailKey(email),
+      key,
       jsonEncode(<String, dynamic>{'uid': null, 'profile': profile.toMap()}),
     );
     if (!saved) throw StateError('Could not persist registration recovery draft');
