@@ -611,7 +611,20 @@ void main() {
       () async => !DatabaseService.isOnline,
       'Realtime Database offline state before account switch',
     );
-    await DatabaseService.saveOTDay(2026, 12, 8, 5.5);
+    final restoreSummary = await ExtraTools.restoreMissing({
+      'format': 'ot-diary-backup-v1',
+      'uid': uidA,
+      'complete': false,
+      'status': 'PARTIAL',
+      'profile': <String, dynamic>{},
+      'ot': {
+        '2026_12': {'8': 5.5},
+      },
+      'targets': {'2026_12': 135},
+      'holidays': ['2026_12_28'],
+      'pendingOperations': <Map<String, dynamic>>[],
+    });
+    expect(restoreSummary.queuedForSync, 3);
     expect(await DatabaseService.hasPendingChanges(), isTrue);
 
     await DatabaseService.onLogout();
@@ -635,12 +648,19 @@ void main() {
     );
     final dayB = database.ref('users/$uidB/ot/2026_12/9');
     final dayA = database.ref('users/$uidA/ot/2026_12/8');
+    final targetA =
+        database.ref('users/$uidA/settings/monthlyTargets/2026_12');
+    final holidayA =
+        database.ref('users/$uidA/settings/holidays/2026_12/2026_12_28');
     await _waitUntil(() async {
       final cloudB = await dayB.get();
       final pendingB = await DatabaseService.hasPendingChanges();
       return cloudB.value == 6.5 && !pendingB;
     }, 'second account queue synchronization');
     expect((await dayB.get()).value, 6.5);
+    expect((await dayA.get()).exists, isFalse);
+    expect((await targetA.get()).exists, isFalse);
+    expect((await holidayA.get()).exists, isFalse);
 
     await DatabaseService.onLogout();
     await FirebaseAuth.instance.signOut();
@@ -655,9 +675,14 @@ void main() {
     await DatabaseService.syncPendingWrites();
     await _waitUntil(() async {
       final cloudA = await dayA.get();
+      final target = await targetA.get();
+      final holiday = await holidayA.get();
       final pendingA = await DatabaseService.hasPendingChanges();
-      return cloudA.value == 5.5 && !pendingA;
-    }, 'first account queue synchronization after switching back');
+      return cloudA.value == 5.5 &&
+          target.value == 135 &&
+          holiday.value == true &&
+          !pendingA;
+    }, 'first account restore queue synchronization after switching back');
 
     final monthA = await DatabaseService.getMonthData(2026, 12);
     expect(monthA, containsPair(8, 5.5));
