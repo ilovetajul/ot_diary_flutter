@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:firebase_auth/firebase_auth.dart';
@@ -158,6 +159,60 @@ void main() {
     final cached = jsonDecode(cachedRaw!) as Map;
     expect(cached['3'], 6.5);
     expect((await cloudDayRef.get()).value, 6.5);
+  });
+
+  testWidgets('backup state waits for atomic local setting and queue commit',
+      (tester) async {
+    database.goOffline();
+    await _waitUntil(
+      () async => !DatabaseService.isOnline,
+      'Realtime Database offline state before atomic snapshot test',
+    );
+
+    const month = '2026_12';
+    final path = 'users/$userId/settings/monthlyTargets/$month';
+    final localKey = 'ot_target_${userId}_$month';
+    final enteredMutation = Completer<void>();
+    final releaseMutation = Completer<void>();
+
+    final write = DatabaseService.queueUserSetting(
+      path,
+      localMutation: (prefs) async {
+        final saved = await prefs.setDouble(localKey, 155);
+        expect(saved, isTrue);
+        enteredMutation.complete();
+        await releaseMutation.future;
+        return 155;
+      },
+    );
+    await enteredMutation.future;
+
+    var snapshotFinished = false;
+    final snapshotFuture = DatabaseService.localBackupState(userId: userId)
+        .then((state) {
+      snapshotFinished = true;
+      return state;
+    });
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(snapshotFinished, isFalse);
+
+    releaseMutation.complete();
+    await write;
+    final state = await snapshotFuture;
+    final local = state['preferences'] as Map;
+    final queue = state['pendingQueue'] as Map;
+    expect(local[localKey], 155.0);
+    expect((queue[path] as Map)['value'], 155);
+
+    database.goOnline();
+    await _waitUntil(
+      () async => DatabaseService.isOnline,
+      'Realtime Database reconnection after atomic snapshot test',
+    );
+    await _waitUntil(
+      () async => !await DatabaseService.hasPendingChanges(),
+      'atomic snapshot test queue synchronization',
+    );
   });
 
   testWidgets('exports offline cache and queued changes in a safe backup',
