@@ -107,25 +107,20 @@ class ExtraTools {
       throw ArgumentError('Invalid target');
     }
     final uid = account;
-    final prefs = await SharedPreferences.getInstance();
-    final key = 'ot_target_${uid}_${monthKey(year, month)}';
-    final hadValue = prefs.containsKey(key);
-    final oldValue = prefs.getDouble(key);
-    final saved = await prefs.setDouble(key, hours);
-    if (!saved) throw StateError('Could not save local monthly target');
-    try {
-      await DatabaseService.queueUserSetting(
-        _targetCloudPath(uid, year, month),
-        value: hours,
-      );
-    } catch (_) {
-      if (hadValue && oldValue != null) {
-        await prefs.setDouble(key, oldValue);
-      } else {
-        await prefs.remove(key);
-      }
-      rethrow;
-    }
+    await DatabaseService.queueUserSetting(
+      _targetCloudPath(uid, year, month),
+      value: hours,
+      localMutation: (prefs) async {
+        final saved = await prefs.setDouble(
+          'ot_target_${uid}_${monthKey(year, month)}',
+          hours,
+        );
+        if (!saved) {
+          throw StateError('Could not save local monthly target');
+        }
+        return hours;
+      },
+    );
   }
 
   static Future<Set<String>> holidays() async {
@@ -216,26 +211,21 @@ class ExtraTools {
       throw ArgumentError('Invalid holiday date');
     }
     final uid = account;
-    final prefs = await SharedPreferences.getInstance();
-    final key = 'ot_holidays_$uid';
-    final oldValues = (prefs.getStringList(key) ?? <String>[]).toSet();
-    final values = Set<String>.from(oldValues);
     final date = dateKey(year, month, day);
-    final remove = !values.add(date);
-    if (remove) values.remove(date);
-    final saved = await prefs.setStringList(key, values.toList());
-    if (!saved) throw StateError('Could not save local holiday');
-    try {
-      // Persist false as a tombstone instead of deleting the cloud node.
-      // This prevents stale devices from recreating a removed holiday.
-      await DatabaseService.queueUserSetting(
-        _holidayCloudPath(uid, year, month, day),
-        value: !remove,
-      );
-    } catch (_) {
-      await prefs.setStringList(key, oldValues.toList());
-      rethrow;
-    }
+    // Persist false as a tombstone instead of deleting the cloud node. The
+    // local cache and queue value are committed in one journaled transaction.
+    await DatabaseService.queueUserSetting(
+      _holidayCloudPath(uid, year, month, day),
+      localMutation: (prefs) async {
+        final key = 'ot_holidays_$uid';
+        final values = (prefs.getStringList(key) ?? <String>[]).toSet();
+        final remove = !values.add(date);
+        if (remove) values.remove(date);
+        final saved = await prefs.setStringList(key, values.toList());
+        if (!saved) throw StateError('Could not save local holiday');
+        return !remove;
+      },
+    );
   }
   static Future<bool> publishWidget(int year, int month, Map<int, double> data) async {
     final now = DateTime.now();
@@ -342,7 +332,6 @@ class ExtraTools {
   // partial. Local cache and durable pending operations are included as data.
   static Future<Map<String, dynamic>> snapshot() async {
     final uid = account;
-    final prefs = await SharedPreferences.getInstance();
     final localOt = <String, Map<String, double>>{};
     Object? cloudOt;
     final cloudTargets = <String, double>{};
@@ -415,18 +404,26 @@ class ExtraTools {
     }
 
     if (account != uid) throw StateError('Account changed');
+    final localState = await DatabaseService.localBackupState(userId: uid);
+    if (account != uid) throw StateError('Account changed');
+    final localPreferences = Map<String, Object?>.from(
+      localState['preferences'] as Map,
+    );
+    final decodedQueue = Map<String, dynamic>.from(
+      localState['pendingQueue'] as Map,
+    );
     // Keep validated local month caches separate; the merger applies cloud precedence.
     final prefix = 'ot_${uid}_';
-    for (final key in prefs.getKeys().where((key) => key.startsWith(prefix))) {
-      final month = key.substring(prefix.length);
-      if (!validMonth(month)) continue;
-      final raw = prefs.getString(key);
-      if (raw == null) continue;
-      final decoded = decodeDays(jsonDecode(raw), month);
+    for (final entry in localPreferences.entries.where(
+      (entry) => entry.key.startsWith(prefix),
+    )) {
+      final month = entry.key.substring(prefix.length);
+      if (!validMonth(month) || entry.value is! String) continue;
+      final decoded = decodeDays(jsonDecode(entry.value as String), month);
       localOt[month] = decoded;
     }
     if (profile == null) {
-      final cached = prefs.getString('profile_$uid');
+      final cached = localPreferences['profile_$uid'] as String?;
       if (cached != null) {
         profile = _safeProfile(jsonDecode(cached) as Map);
       }
@@ -437,8 +434,6 @@ class ExtraTools {
     // restore. This prevents stale local values from overriding cloud data.
     final pendingOperations = <Map<String, dynamic>>[];
     final mergerQueue = <String, dynamic>{};
-    final decodedQueue = await DatabaseService.pendingQueueSnapshot(userId: uid);
-    if (account != uid) throw StateError('Account changed');
     for (final entry in decodedQueue.entries) {
       final path = '${entry.key}';
       if (!path.startsWith('users/$uid/')) {
@@ -490,20 +485,26 @@ class ExtraTools {
 
     final targets = Map<String, double>.from(mergedSettings.targets);
     final targetPrefix = 'ot_target_${uid}_';
-    for (final key in prefs.getKeys().where((key) => key.startsWith(targetPrefix))) {
-      final month = key.substring(targetPrefix.length);
-      final value = prefs.getDouble(key);
+    for (final entry in localPreferences.entries.where(
+      (entry) => entry.key.startsWith(targetPrefix),
+    )) {
+      final month = entry.key.substring(targetPrefix.length);
+      final value = entry.value is double ? entry.value as double : null;
       if (validMonth(month) &&
           !mergedSettings.removedTargets.contains(month) &&
           value != null && value.isFinite && value > 0 && value <= 744) {
         targets.putIfAbsent(month, () => value);
       }
     }
+    final cachedHolidays = localPreferences['ot_holidays_$uid'];
     final holidaysSet = Set<String>.from(mergedSettings.holidays)
-      ..addAll(prefs.getStringList('ot_holidays_$uid') ?? <String>[])
+      ..addAll(cachedHolidays is List
+          ? cachedHolidays.whereType<String>()
+          : <String>[])
       ..removeAll(mergedSettings.holidayTombstones);
     final holidays = holidaysSet.toList();
-    final pendingPhoto = prefs.getString('ot_pending_profile_photo_$uid');
+    final pendingPhoto =
+        localPreferences['ot_pending_profile_photo_$uid'] as String?;
     final hasPendingPhoto = pendingPhoto != null && pendingPhoto.isNotEmpty;
     final complete = cloudComplete && !hasPendingPhoto;
     if (hasPendingPhoto) {
