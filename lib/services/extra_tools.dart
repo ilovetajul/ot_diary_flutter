@@ -716,6 +716,7 @@ class ExtraTools {
           }
           final dateParts = parts[1].split('_');
           if (dateParts.length != 3 ||
+              !parts[1].startsWith('${parts[0]}_') ||
               !OtEntryValidator.isValidDate(
                 int.tryParse(dateParts[0]) ?? 0,
                 int.tryParse(dateParts[1]) ?? 0,
