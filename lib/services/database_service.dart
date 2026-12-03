@@ -211,6 +211,24 @@ class DatabaseService {
     }, userId: operationUid);
   }
 
+  /// Mutates UID-owned local preferences under the same journaled lock as
+  /// pending queue changes. Restore and backup cannot observe half-updated state.
+  static Future<T> updateLocalUserData<T>(
+    Future<T> Function(SharedPreferences prefs) mutation, {
+    String? userId,
+  }) async {
+    final operationUid = userId ?? _auth.currentUser?.uid;
+    if (operationUid == null || _auth.currentUser?.uid != operationUid) {
+      throw StateError('Account changed');
+    }
+    return _withQueueLock<T>((queue, prefs) async {
+      if (_auth.currentUser?.uid != operationUid) {
+        throw StateError('Account changed');
+      }
+      return mutation(prefs);
+    }, userId: operationUid);
+  }
+
   static Future<void> syncPendingWrites({bool force = false}) async {
     final syncUid = _auth.currentUser?.uid;
     if (syncUid == null) {
