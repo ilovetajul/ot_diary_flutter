@@ -173,9 +173,8 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
         MaterialPageRoute(builder: (_) => HomeScreen(profile: profile)),
       );
     } on FirebaseAuthException catch (error) {
-      if (error.code == 'email-already-in-use') {
-        await RegistrationRecoveryService.clearDraft(email);
-      }
+      // Preserve the password-free draft when the email already exists:
+      // the existing account may be the result of a crash before UID binding.
       if (mounted) {
         setState(() {
           _err = error.code == 'email-already-in-use'
