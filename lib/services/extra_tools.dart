@@ -842,23 +842,33 @@ class ExtraTools {
             localValue.isFinite &&
             localValue > 0 &&
             localValue <= 744;
-        final valueToSync = safeLocal ? localValue : hours;
-
         if (!DatabaseService.isOnline) {
+          var hadLocalValue = false;
           final queued = await DatabaseService.queueUserSetting(
             _targetCloudPath(uid, year, monthNumber),
-            value: valueToSync,
             onlyIfAbsent: true,
+            localMutation: (lockedPrefs) async {
+              final cached = lockedPrefs.getDouble(key);
+              hadLocalValue = lockedPrefs.containsKey(key) &&
+                  cached != null &&
+                  cached.isFinite &&
+                  cached > 0 &&
+                  cached <= 744;
+              if (hadLocalValue) return cached;
+              final saved = await lockedPrefs.setDouble(key, hours);
+              if (!saved) {
+                throw StateError('Could not persist restored target ' + month);
+              }
+              return hours;
+            },
           );
           if (!queued) {
             skipped++;
             continue;
           }
-          if (safeLocal) {
+          if (hadLocalValue) {
             alreadyPresent++;
           } else {
-            final saved = await prefs.setDouble(key, hours);
-            if (!saved) throw StateError('Could not persist restored target ' + month);
             restoredTargets++;
           }
           queuedForSync++;
@@ -870,20 +880,32 @@ class ExtraTools {
         );
         if (!cloud.readable) {
           if (!DatabaseService.isOnline) {
+            var hadLocalValue = false;
             final queued = await DatabaseService.queueUserSetting(
               _targetCloudPath(uid, year, monthNumber),
-              value: valueToSync,
               onlyIfAbsent: true,
+              localMutation: (lockedPrefs) async {
+                final cached = lockedPrefs.getDouble(key);
+                hadLocalValue = lockedPrefs.containsKey(key) &&
+                    cached != null &&
+                    cached.isFinite &&
+                    cached > 0 &&
+                    cached <= 744;
+                if (hadLocalValue) return cached;
+                final saved = await lockedPrefs.setDouble(key, hours);
+                if (!saved) {
+                  throw StateError('Could not persist restored target ' + month);
+                }
+                return hours;
+              },
             );
             if (!queued) {
               skipped++;
               continue;
             }
-            if (safeLocal) {
+            if (hadLocalValue) {
               alreadyPresent++;
             } else {
-              final saved = await prefs.setDouble(key, hours);
-              if (!saved) throw StateError('Could not persist restored target ' + month);
               restoredTargets++;
             }
             queuedForSync++;
@@ -899,10 +921,15 @@ class ExtraTools {
               cloudValue > 0 &&
               cloudValue <= 744) {
             if (!safeLocal || localValue != cloudValue) {
-              final saved = await prefs.setDouble(key, cloudValue);
-              if (!saved) {
-                throw StateError('Could not reconcile cloud target ' + month);
-              }
+              await DatabaseService.updateLocalUserData<void>(
+                (lockedPrefs) async {
+                  final saved = await lockedPrefs.setDouble(key, cloudValue);
+                  if (!saved) {
+                    throw StateError('Could not reconcile cloud target ' + month);
+                  }
+                },
+                userId: uid,
+              );
               restoredTargets++;
             } else {
               alreadyPresent++;
@@ -913,20 +940,32 @@ class ExtraTools {
           continue;
         }
 
+        var hadLocalValue = false;
         final queued = await DatabaseService.queueUserSetting(
           _targetCloudPath(uid, year, monthNumber),
-          value: valueToSync,
           onlyIfAbsent: true,
+          localMutation: (lockedPrefs) async {
+            final cached = lockedPrefs.getDouble(key);
+            hadLocalValue = lockedPrefs.containsKey(key) &&
+                cached != null &&
+                cached.isFinite &&
+                cached > 0 &&
+                cached <= 744;
+            if (hadLocalValue) return cached;
+            final saved = await lockedPrefs.setDouble(key, hours);
+            if (!saved) {
+              throw StateError('Could not persist restored target ' + month);
+            }
+            return hours;
+          },
         );
         if (!queued) {
           skipped++;
           continue;
         }
-        if (safeLocal) {
+        if (hadLocalValue) {
           alreadyPresent++;
         } else {
-          final saved = await prefs.setDouble(key, hours);
-          if (!saved) throw StateError('Could not persist restored target ' + month);
           restoredTargets++;
         }
         queuedForSync++;
