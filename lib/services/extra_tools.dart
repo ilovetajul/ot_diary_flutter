@@ -332,6 +332,17 @@ class ExtraTools {
   // partial. Local cache and durable pending operations are included as data.
   static Future<Map<String, dynamic>> snapshot() async {
     final uid = account;
+    // Capture local caches and the durable queue before network I/O. If sync
+    // completes while the cloud snapshot is loading, this captured queue still
+    // preserves every local operation that existed at the snapshot boundary.
+    final localState = await DatabaseService.localBackupState(userId: uid);
+    if (account != uid) throw StateError('Account changed');
+    final localPreferences = Map<String, Object?>.from(
+      localState['preferences'] as Map,
+    );
+    final decodedQueue = Map<String, dynamic>.from(
+      localState['pendingQueue'] as Map,
+    );
     final localOt = <String, Map<String, double>>{};
     Object? cloudOt;
     final cloudTargets = <String, double>{};
@@ -404,14 +415,6 @@ class ExtraTools {
     }
 
     if (account != uid) throw StateError('Account changed');
-    final localState = await DatabaseService.localBackupState(userId: uid);
-    if (account != uid) throw StateError('Account changed');
-    final localPreferences = Map<String, Object?>.from(
-      localState['preferences'] as Map,
-    );
-    final decodedQueue = Map<String, dynamic>.from(
-      localState['pendingQueue'] as Map,
-    );
     // Keep validated local month caches separate; the merger applies cloud precedence.
     final prefix = 'ot_${uid}_';
     for (final entry in localPreferences.entries.where(
