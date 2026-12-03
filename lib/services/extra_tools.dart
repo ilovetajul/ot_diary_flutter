@@ -512,7 +512,7 @@ class ExtraTools {
       reason = 'সব প্রয়োজনীয় Cloud Data যাচাই করা যায়নি।';
     }
 
-    return <String, dynamic>{
+    final backup = <String, dynamic>{
       'format': 'ot-diary-backup-v1',
       'uid': uid,
       'complete': complete,
@@ -526,6 +526,13 @@ class ExtraTools {
       'pendingOperations': pendingOperations,
       'pendingPhotoUpload': hasPendingPhoto,
     };
+
+    // Export must pass the exact same validator used by Restore. In particular,
+    // do not label a cloud snapshot COMPLETE when a queued operation has a
+    // supported UID prefix but an invalid path/value combination. Preserve the
+    // durable queue and fail the export rather than silently dropping an item.
+    validatedBackup(backup, uid);
+    return backup;
   }
   static Map<String, Map<String, double>> validatedBackup(
     Map<String, dynamic> backup,
