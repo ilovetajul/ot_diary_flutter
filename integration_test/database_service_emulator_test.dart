@@ -620,8 +620,8 @@ void main() {
       'ot': {
         '2026_12': {'8': 5.5},
       },
-      'targets': {'2026_12': 135},
-      'holidays': ['2026_12_28'],
+      'targets': {'2028_03': 135},
+      'holidays': ['2028_03_05'],
       'pendingOperations': <Map<String, dynamic>>[],
     });
     expect(restoreSummary.queuedForSync, 3);
@@ -649,9 +649,9 @@ void main() {
     final dayB = database.ref('users/$uidB/ot/2026_12/9');
     final dayA = database.ref('users/$uidA/ot/2026_12/8');
     final targetA =
-        database.ref('users/$uidA/settings/monthlyTargets/2026_12');
+        database.ref('users/$uidA/settings/monthlyTargets/2028_03');
     final holidayA =
-        database.ref('users/$uidA/settings/holidays/2026_12/2026_12_28');
+        database.ref('users/$uidA/settings/holidays/2028_03/2028_03_05');
     await _waitUntil(() async {
       final cloudB = await dayB.get();
       final pendingB = await DatabaseService.hasPendingChanges();
