@@ -672,7 +672,12 @@ void main() {
     );
     expect(FirebaseAuth.instance.currentUser!.uid, uidA);
     expect(await DatabaseService.hasPendingChanges(), isTrue);
+    // UID-A is now the authenticated account, so these reads are authorized.
+    // Its offline restore must still be queued and must not have leaked to
+    // UID-B while the second account was active.
     expect((await dayA.get()).exists, isFalse);
+    expect((await targetA.get()).exists, isFalse);
+    expect((await holidayA.get()).exists, isFalse);
 
     await DatabaseService.syncPendingWrites();
     await _waitUntil(() async {
