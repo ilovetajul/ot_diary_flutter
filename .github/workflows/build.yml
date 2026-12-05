@@ -77,27 +77,6 @@ jobs:
           df -h /
           sdkmanager --install "platform-tools" "platforms;android-36" "ndk;28.2.13676358"
 
-      # Pre-install the Android 11 image with bounded retries. The emulator
-      # action installs this package itself; a truncated Google SDK ZIP can
-      # otherwise fail before the emulator starts. A complete package here
-      # lets the action reuse it rather than downloading the same image again.
-      - name: Preinstall Android 11 emulator image with retry
-        shell: bash
-        run: |
-          set -euo pipefail
-          image_dir="$ANDROID_HOME/system-images/android-30/google_apis/x86_64"
-          for attempt in 1 2 3; do
-            if sdkmanager --install "system-images;android-30;google_apis;x86_64" --channel=0 && test -s "$image_dir/source.properties"; then
-              echo "Android 11 Google APIs x86_64 image installed and verified."
-              exit 0
-            fi
-            echo "Android 11 system image install attempt $attempt failed; clearing partial package before retry."
-            rm -rf "$image_dir"
-            if [[ "$attempt" -lt 3 ]]; then sleep $((attempt * 15)); fi
-          done
-          echo "::error::Android 11 system image could not be installed after 3 attempts."
-          exit 1
-
       - name: Verify existing project identity and version
         shell: bash
         run: |
@@ -153,6 +132,7 @@ jobs:
           PY
 
       - name: Build debug APK (retry transient Gradle plugin resolution)
+        id: build_debug_apk
         shell: bash
         run: |
           set -euo pipefail
@@ -298,10 +278,27 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "${{ steps.upload_debug_apk.outcome }}" != "success" ]]; then
-            echo "::error::Debug APK was built but GitHub could not store the artifact. Free Actions artifact storage quota, then rerun this workflow."
+          if [[ "${{ steps.build_debug_apk.outcome }}" != "success" ]]; then
+            echo "::error::Debug APK build failed before artifact upload. See the Build debug APK step for the actual cause."
             exit 1
           fi
+          if [[ "${{ steps.upload_debug_apk.outcome }}" != "success" ]]; then
+            echo "::error::Debug APK build succeeded, but artifact upload failed. Inspect the Upload debug APK step for the exact GitHub error (for example, storage quota)."
+            exit 1
+          fi
+
+      # Native build toolchains are no longer needed after APK packaging.
+      # Reclaim runner disk before creating the Android 11 AVD; the default
+      # userdata image needs more than 7 GB of free space.
+      - name: Reclaim disk space before Android 11 emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo rm -rf "$ANDROID_HOME/ndk/28.2.13676358" "$ANDROID_HOME/cmake/3.22.1"
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/share/powershell
+          sudo rm -rf /usr/share/swift /opt/hostedtoolcache/CodeQL /usr/local/share/chromium
+          echo "Disk space before emulator:"
+          df -h /
 
       - name: Production release gate
         if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
