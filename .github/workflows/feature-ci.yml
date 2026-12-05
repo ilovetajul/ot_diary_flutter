@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   analyze-test-build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout committed source only
         uses: actions/checkout@v4
@@ -188,7 +188,7 @@ jobs:
           fi
 
   firebase-rules:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout committed rules and tests
         uses: actions/checkout@v4
@@ -208,7 +208,7 @@ jobs:
         run: npx firebase emulators:exec --project demo-otdiary --only database,storage "npm run test:rules"
 
   database-service-integration:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout integration test source
         uses: actions/checkout@v4
