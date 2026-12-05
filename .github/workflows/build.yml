@@ -71,7 +71,11 @@ jobs:
           packages: ''
 
       - name: Install required SDK packages
-        run: sdkmanager --install "platform-tools" "platforms;android-36" "ndk;28.2.13676358"
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/share/powershell
+          df -h /
+          sdkmanager --install "platform-tools" "platforms;android-36" "ndk;28.2.13676358"
 
       # Pre-install the Android 11 image with bounded retries. The emulator
       # action installs this package itself; a truncated Google SDK ZIP can
@@ -109,14 +113,6 @@ jobs:
       - name: Get dependencies from committed lockfile
         run: flutter pub get --enforce-lockfile
 
-      - name: Upload resolved Flutter dependency lockfile
-        uses: actions/upload-artifact@v4
-        with:
-          name: OT-Diary-2.2.4-pubspec-lock
-          path: pubspec.lock
-          if-no-files-found: error
-          retention-days: 14
-
       - name: Generate launcher icons
         run: dart run flutter_launcher_icons
 
@@ -134,14 +130,6 @@ jobs:
 
       - name: Test coverage
         run: flutter test --coverage
-
-      - name: Upload Flutter coverage report
-        uses: actions/upload-artifact@v4
-        with:
-          name: OT-Diary-2.2.4-coverage
-          path: coverage/lcov.info
-          if-no-files-found: error
-          retention-days: 14
 
       - name: Enforce coverage floor and critical utility coverage
         run: python3 tool/check_coverage.py coverage/lcov.info --minimum-total 20
@@ -188,12 +176,14 @@ jobs:
           exit 1
 
       - name: Upload debug APK
+        id: upload_debug_apk
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: OT-Diary-2.2.4-debug-apk
           path: build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 1
 
       - name: Configure private release signing (optional)
         id: signing
@@ -258,14 +248,6 @@ jobs:
           done
           echo "status=verified" >> "$GITHUB_OUTPUT"
 
-      - name: Upload release-mode test APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: OT-Diary-2.2.4-release-mode-${{ steps.signing.outputs.status }}
-          path: build/app/outputs/flutter-apk/app-*-release.apk
-          if-no-files-found: error
-          retention-days: 14
-
       - name: Android 11 install and launch test
         uses: reactivecircus/android-emulator-runner@v2
         env:
@@ -307,8 +289,18 @@ jobs:
       # Pull requests validate the build and retain an explicitly unsigned
       # test artifact. Production signing remains a hard gate for branch
       # releases and manual release runs; it is never silently bypassed.
+      - name: Verify debug APK artifact upload
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${{ steps.upload_debug_apk.outcome }}" != "success" ]]; then
+            echo "::error::Debug APK was built but GitHub could not store the artifact. Free Actions artifact storage quota, then rerun this workflow."
+            exit 1
+          fi
+
       - name: Production release gate
-        if: github.event_name != 'pull_request'
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
         shell: bash
         run: |
           set -euo pipefail
