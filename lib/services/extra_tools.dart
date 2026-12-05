@@ -74,6 +74,33 @@ class ExtraTools {
   static String _holidayCloudPath(String uid, int year, int month, int day) =>
       'users/$uid/settings/holidays/${monthKey(year, month)}/${dateKey(year, month, day)}';
 
+  /// Resolves a monthly target without confusing an unavailable cloud read
+  /// with a successfully-read, missing cloud value.
+  static double resolveTargetReadValue({
+    required bool cloudReadable,
+    required bool cloudExists,
+    Object? cloudValue,
+    double? cachedValue,
+  }) {
+    bool valid(double? value) =>
+        value != null && value.isFinite && value > 0 && value <= 744;
+
+    if (cloudReadable && cloudExists) {
+      final parsed = double.tryParse('${cloudValue}');
+      if (!valid(parsed)) {
+        throw FormatException('Invalid cloud monthly target');
+      }
+      return parsed!;
+    }
+    if (valid(cachedValue)) return cachedValue!;
+    if (!cloudReadable) {
+      throw StateError(
+        'Monthly target could not be read from cloud and no valid local cache exists',
+      );
+    }
+    return 120;
+  }
+
   static Future<double> target(int year, int month) async {
     if (year < 1900 || year > 2100 || month < 1 || month > 12) {
       throw ArgumentError('Invalid target month');
@@ -81,24 +108,29 @@ class ExtraTools {
     final uid = account;
     final prefs = await SharedPreferences.getInstance();
     final key = 'ot_target_${uid}_${monthKey(year, month)}';
-    final cloud = await DatabaseService.readCloudSetting(_targetCloudPath(uid, year, month));
-    final cloudValue = double.tryParse('$cloud');
-    if (cloudValue != null && cloudValue.isFinite && cloudValue > 0 && cloudValue <= 744) {
-      await prefs.setDouble(key, cloudValue);
-      return cloudValue;
+    final cloudRead = await DatabaseService.readCloudSettingResult(
+      _targetCloudPath(uid, year, month),
+    );
+    final cachedValue = prefs.getDouble(key);
+    final resolved = resolveTargetReadValue(
+      cloudReadable: cloudRead.readable,
+      cloudExists: cloudRead.exists,
+      cloudValue: cloudRead.value,
+      cachedValue: cachedValue,
+    );
+
+    if (cloudRead.readable && cloudRead.exists) {
+      await prefs.setDouble(key, resolved);
+      return resolved;
     }
-    if (prefs.containsKey(key)) {
-      final local = prefs.getDouble(key);
-      if (local != null && local.isFinite && local > 0 && local <= 744) {
-        await DatabaseService.queueUserSetting(
-          _targetCloudPath(uid, year, month),
-          value: local,
-          onlyIfAbsent: true,
-        );
-        return local;
-      }
+    if (cachedValue != null && cloudRead.readable && !cloudRead.exists) {
+      await DatabaseService.queueUserSetting(
+        _targetCloudPath(uid, year, month),
+        value: resolved,
+        onlyIfAbsent: true,
+      );
     }
-    return 120;
+    return resolved;
   }
 
   static Future<void> setTarget(int year, int month, double hours) async {
