@@ -10,6 +10,11 @@ permissions:
   contents: read
   actions: write
 
+# Serialize cleanup runs so two runs cannot try to delete the same history.
+concurrency:
+  group: ot-diary-actions-storage-cleanup
+  cancel-in-progress: false
+
 jobs:
   cleanup:
     name: Keep latest 3 completed runs
@@ -46,10 +51,12 @@ jobs:
           FAILED=0
           for ID in "${DELETE_IDS[@]}"; do
             echo "Deleting run ${ID} (its attached artifacts will also be removed)..."
-            if gh api -X DELETE "repos/${REPO}/actions/runs/${ID}"; then
+            if output="$(gh api -X DELETE "repos/${REPO}/actions/runs/${ID}" 2>&1)"; then
               ((DELETED+=1))
+            elif grep -qE '404|Not Found' <<<"$output"; then
+              echo "Run ${ID} was already deleted by an earlier cleanup; continuing."
             else
-              echo "::warning::Could not delete workflow run ${ID}"
+              echo "::warning::Could not delete workflow run ${ID}: ${output}"
               ((FAILED+=1))
             fi
           done
