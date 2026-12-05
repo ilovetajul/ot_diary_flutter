@@ -232,6 +232,19 @@ jobs:
           done
           echo "status=verified" >> "$GITHUB_OUTPUT"
 
+      # Native build toolchains are no longer needed after APK packaging.
+      # Reclaim runner disk before creating the Android 11 AVD; the default
+      # userdata image needs more than 7 GB of free space.
+      - name: Reclaim disk space before Android 11 emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo rm -rf "$ANDROID_HOME/ndk/28.2.13676358" "$ANDROID_HOME/cmake/3.22.1"
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/share/powershell
+          sudo rm -rf /usr/share/swift /opt/hostedtoolcache/CodeQL /usr/local/share/chromium
+          echo "Disk space before emulator:"
+          df -h /
+
       - name: Android 11 install and launch test
         uses: reactivecircus/android-emulator-runner@v2
         env:
@@ -286,19 +299,6 @@ jobs:
             echo "::error::Debug APK build succeeded, but artifact upload failed. Inspect the Upload debug APK step for the exact GitHub error (for example, storage quota)."
             exit 1
           fi
-
-      # Native build toolchains are no longer needed after APK packaging.
-      # Reclaim runner disk before creating the Android 11 AVD; the default
-      # userdata image needs more than 7 GB of free space.
-      - name: Reclaim disk space before Android 11 emulator
-        shell: bash
-        run: |
-          set -euo pipefail
-          sudo rm -rf "$ANDROID_HOME/ndk/28.2.13676358" "$ANDROID_HOME/cmake/3.22.1"
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/share/powershell
-          sudo rm -rf /usr/share/swift /opt/hostedtoolcache/CodeQL /usr/local/share/chromium
-          echo "Disk space before emulator:"
-          df -h /
 
       - name: Production release gate
         if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
