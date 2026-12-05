@@ -82,6 +82,15 @@ jobs:
           flutter --version
           flutter doctor --verbose
 
+      - name: Reclaim hosted-runner disk before Android toolchain install
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/share/powershell
+          sudo rm -rf /usr/share/swift /opt/hostedtoolcache/CodeQL /usr/local/share/chromium
+          echo "Disk space before Android SDK and NDK install:"
+          df -h /
+
       - name: Install Android SDK and NDK
         uses: android-actions/setup-android@v3
         with:
