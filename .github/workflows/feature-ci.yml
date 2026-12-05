@@ -268,7 +268,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # APK compilation is complete; reclaim large native toolchains
+          # and preinstalled runner packages before the AVD allocates userdata.
+          sudo rm -rf "$ANDROID_HOME/ndk/28.2.13676358" "$ANDROID_HOME/cmake/3.22.1"
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/share/powershell
+          sudo rm -rf /usr/share/swift /opt/hostedtoolcache/CodeQL /usr/local/share/chromium
           echo "Disk space available for the Android emulator:"
           df -h /
 
