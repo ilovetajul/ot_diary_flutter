@@ -172,7 +172,7 @@ jobs:
           name: OT-Diary-2.2.4-debug-apk
           path: build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
 
       - name: Configure private release signing (optional)
         id: signing
