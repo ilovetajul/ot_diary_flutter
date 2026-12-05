@@ -192,4 +192,54 @@ void main() {
     expect(csv, contains('2026-11-30,0.00,0.00'));
     expect(csv, isNot(contains('2026-11-31')));
   });
+
+  test('monthly target resolution distinguishes missing from unavailable cloud data', () {
+    expect(
+      ExtraTools.resolveTargetReadValue(
+        cloudReadable: true,
+        cloudExists: true,
+        cloudValue: 180,
+        cachedValue: 120,
+      ),
+      180,
+    );
+    expect(
+      ExtraTools.resolveTargetReadValue(
+        cloudReadable: true,
+        cloudExists: false,
+        cachedValue: 150,
+      ),
+      150,
+    );
+    expect(
+      ExtraTools.resolveTargetReadValue(
+        cloudReadable: true,
+        cloudExists: false,
+      ),
+      120,
+    );
+    expect(
+      ExtraTools.resolveTargetReadValue(
+        cloudReadable: false,
+        cloudExists: false,
+        cachedValue: 90,
+      ),
+      90,
+    );
+    expect(
+      () => ExtraTools.resolveTargetReadValue(
+        cloudReadable: false,
+        cloudExists: false,
+      ),
+      throwsStateError,
+    );
+    expect(
+      () => ExtraTools.resolveTargetReadValue(
+        cloudReadable: true,
+        cloudExists: true,
+        cloudValue: double.nan,
+      ),
+      throwsFormatException,
+    );
+  });
 }
