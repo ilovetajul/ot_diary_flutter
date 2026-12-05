@@ -259,6 +259,7 @@ jobs:
           sudo chmod 666 /dev/kvm
           ls -l /dev/kvm
           test -r /dev/kvm && test -w /dev/kvm
+          echo "KVM hardware acceleration is available; emulator will not use unsupported software CPU emulation."
 
       - name: Android 11 install and launch test
         uses: reactivecircus/android-emulator-runner@v2
