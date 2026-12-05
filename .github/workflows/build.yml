@@ -212,10 +212,14 @@ jobs:
           } >> "$GITHUB_ENV"
           echo "status=configured" >> "$GITHUB_OUTPUT"
 
+      # Release APKs are built only when private signing is configured.
+      # Unsigned ABI variants waste runner time and artifact/storage capacity.
       - name: Build ABI-specific release APKs
+        if: steps.signing.outputs.status == 'configured'
         run: flutter build apk --release --split-per-abi
 
       - name: Report APK sizes and ABI outputs
+        if: steps.signing.outputs.status == 'configured'
         shell: bash
         run: |
           set -euo pipefail
