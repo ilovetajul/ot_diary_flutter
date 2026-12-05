@@ -123,7 +123,8 @@ class ExtraTools {
       await prefs.setDouble(key, resolved);
       return resolved;
     }
-    if (cachedValue != null && cloudRead.readable && !cloudRead.exists) {
+    if (cachedValue != null && cachedValue.isFinite && cachedValue > 0 &&
+        cachedValue <= 744 && cloudRead.readable && !cloudRead.exists) {
       await DatabaseService.queueUserSetting(
         _targetCloudPath(uid, year, month),
         value: resolved,
