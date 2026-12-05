@@ -1,0 +1,62 @@
+name: OT Diary - Cleanup Old Actions Storage
+
+on:
+  push:
+    branches:
+      - fix/ot-diary-v2.2.4-reliability-hardening
+    paths:
+      - .github/workflows/cleanup-old-actions.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  cleanup:
+    name: Keep latest 3 completed runs
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Delete older completed workflow runs and their artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          REPO="${GITHUB_REPOSITORY}"
+          KEEP=3
+
+          echo "Listing completed workflow runs for ${REPO}..."
+          mapfile -t RUN_IDS < <(
+            gh api --paginate "repos/${REPO}/actions/runs?per_page=100" \
+              --jq '.workflow_runs[] | select(.status == "completed") | .id'
+          )
+
+          TOTAL=${#RUN_IDS[@]}
+          if (( TOTAL <= KEEP )); then
+            echo "Found ${TOTAL} completed runs; nothing to delete."
+            exit 0
+          fi
+
+          DELETE_IDS=("${RUN_IDS[@]:KEEP}")
+          echo "Completed runs found: ${TOTAL}"
+          echo "Keeping newest completed runs: ${KEEP}"
+          echo "Deleting older completed runs: ${#DELETE_IDS[@]}"
+
+          DELETED=0
+          FAILED=0
+          for ID in "${DELETE_IDS[@]}"; do
+            echo "Deleting run ${ID} (its attached artifacts will also be removed)..."
+            if gh api -X DELETE "repos/${REPO}/actions/runs/${ID}"; then
+              ((DELETED+=1))
+            else
+              echo "::warning::Could not delete workflow run ${ID}"
+              ((FAILED+=1))
+            fi
+          done
+
+          echo "Cleanup finished. Deleted: ${DELETED}; failed: ${FAILED}."
+          if (( FAILED > 0 )); then
+            exit 1
+          fi
