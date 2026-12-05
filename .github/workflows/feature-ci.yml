@@ -149,6 +149,8 @@ jobs:
         run: flutter build apk --debug
 
       - name: Upload debug APK
+        id: upload_debug_apk
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: OT-Diary-2.2.4-debug-apk
@@ -167,12 +169,23 @@ jobs:
           ls -lh build/app/outputs/flutter-apk/app-*-release.apk
 
       - name: Upload ABI-specific release-mode APKs (unsigned test artifacts)
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: OT-Diary-2.2.4-abi-split-unsigned-test
           path: build/app/outputs/flutter-apk/app-*-release.apk
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 1
+
+      - name: Verify debug APK artifact upload
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${{ steps.upload_debug_apk.outcome }}" != "success" ]]; then
+            echo "::error::Debug APK was built but GitHub could not store the artifact. Free Actions artifact storage quota, then rerun this workflow."
+            exit 1
+          fi
 
   firebase-rules:
     runs-on: ubuntu-latest
