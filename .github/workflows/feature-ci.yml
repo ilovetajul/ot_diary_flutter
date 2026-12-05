@@ -148,44 +148,8 @@ jobs:
       - name: Build debug APK
         run: flutter build apk --debug
 
-      - name: Upload debug APK
-        id: upload_debug_apk
-        continue-on-error: true
-        uses: actions/upload-artifact@v4
-        with:
-          name: OT-Diary-2.2.4-debug-apk
-          path: build/app/outputs/flutter-apk/app-debug.apk
-          if-no-files-found: error
-          retention-days: 1
-
-      - name: Build ABI-specific release-mode APKs (unsigned CI test artifacts)
-        run: flutter build apk --release --split-per-abi
-
-      - name: Report ABI-specific unsigned test artifacts
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "::warning::This workflow does not configure production signing; these ABI-specific release-mode APKs are unsigned CI test artifacts only."
-          ls -lh build/app/outputs/flutter-apk/app-*-release.apk
-
-      - name: Upload ABI-specific release-mode APKs (unsigned test artifacts)
-        continue-on-error: true
-        uses: actions/upload-artifact@v4
-        with:
-          name: OT-Diary-2.2.4-abi-split-unsigned-test
-          path: build/app/outputs/flutter-apk/app-*-release.apk
-          if-no-files-found: error
-          retention-days: 1
-
-      - name: Verify debug APK artifact upload
-        if: always()
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ "${{ steps.upload_debug_apk.outcome }}" != "success" ]]; then
-            echo "::error::Debug APK was built but GitHub could not store the artifact. Free Actions artifact storage quota, then rerun this workflow."
-            exit 1
-          fi
+      # APK packaging is validated here; the Safe APK Build workflow is the
+      # single owner of downloadable APK artifacts to avoid duplicate storage use.
 
   firebase-rules:
     runs-on: ubuntu-24.04
