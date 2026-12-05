@@ -325,8 +325,10 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics -partition-size 2048
           disable-linux-hw-accel: false
           disable-animations: true
+          # android-emulator-runner executes this script with /bin/sh.
+          # POSIX shell syntax avoids the previous pipefail startup failure.
           script: |
-            set -euo pipefail
+            set -eu
             adb devices
             adb shell getprop sys.boot_completed
 
