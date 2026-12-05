@@ -285,9 +285,11 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics -partition-size 2048
           disable-linux-hw-accel: false
           disable-animations: true
+          # android-emulator-runner executes this script with /bin/sh,
+          # so keep it POSIX-compatible (no pipefail or [[ ]]).
           script: |
-            set -euo pipefail
-            if [[ "$RELEASE_SIGNING_STATUS" == "configured" ]]; then
+            set -eu
+            if [ "$RELEASE_SIGNING_STATUS" = "configured" ]; then
               APK="build/app/outputs/flutter-apk/app-x86_64-release.apk"
               test -s "$APK"
               APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
