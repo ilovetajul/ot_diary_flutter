@@ -4,8 +4,6 @@ on:
   push:
     branches:
       - fix/ot-diary-v2.2.4-reliability-hardening
-    paths:
-      - .github/workflows/cleanup-old-actions.yml
   workflow_dispatch:
 
 permissions:
