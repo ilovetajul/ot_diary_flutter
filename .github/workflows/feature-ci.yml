@@ -106,14 +106,6 @@ jobs:
       - name: Get dependencies from committed lockfile
         run: flutter pub get --enforce-lockfile
 
-      - name: Upload resolved Flutter dependency lockfile
-        uses: actions/upload-artifact@v4
-        with:
-          name: OT-Diary-2.2.4-pubspec-lock
-          path: pubspec.lock
-          if-no-files-found: error
-          retention-days: 14
-
       - name: Generate launcher icons
         run: dart run flutter_launcher_icons
 
@@ -131,14 +123,6 @@ jobs:
 
       - name: Test coverage
         run: flutter test --coverage
-
-      - name: Upload Flutter coverage report
-        uses: actions/upload-artifact@v4
-        with:
-          name: OT-Diary-2.2.4-stability-coverage
-          path: coverage/lcov.info
-          if-no-files-found: error
-          retention-days: 14
 
       - name: Enforce coverage floor and critical utility coverage
         run: python3 tool/check_coverage.py coverage/lcov.info --minimum-total 20
@@ -203,14 +187,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '20'
-
-      - name: Upload committed npm dependency lockfile
-        uses: actions/upload-artifact@v4
-        with:
-          name: OT-Diary-2.2.4-package-lock
-          path: package-lock.json
-          if-no-files-found: error
-          retention-days: 14
 
       - name: Install Firebase Rules dependencies from committed lockfile
         run: npm ci --no-audit --no-fund
@@ -280,7 +256,13 @@ jobs:
           packages: ''
 
       - name: Install Android 36 and Flutter native build dependencies
-        run: sdkmanager --install "platform-tools" "platforms;android-36" "ndk;28.2.13676358" "cmake;3.22.1"
+        run: |
+          set -euo pipefail
+          echo "Disk space before Android SDK install:"
+          df -h /
+          sdkmanager --install "platform-tools" "platforms;android-36" "ndk;28.2.13676358" "cmake;3.22.1"
+          echo "Disk space after Android SDK install:"
+          df -h /
 
       - name: Install npm emulator dependencies
         run: npm ci --no-audit --no-fund
@@ -305,6 +287,14 @@ jobs:
       - name: Prebuild Android integration-test APK
         run: flutter build apk --debug --target=integration_test/database_service_emulator_test.dart
 
+      - name: Free unused hosted-runner disk space
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/share/powershell
+          echo "Disk space available for the Android emulator:"
+          df -h /
+
       - name: Enable KVM hardware acceleration for Android Emulator
         shell: bash
         run: |
@@ -325,10 +315,10 @@ jobs:
         with:
           # Public GitHub-hosted Linux runners provide KVM; use hardware
           # acceleration instead of the unstable TCG fallback observed in CI.
-          api-level: 35
+          api-level: 30
           target: google_apis
           arch: x86_64
-          cores: 4
+          cores: 2
           emulator-boot-timeout: 900
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics
           disable-animations: true
@@ -347,6 +337,7 @@ jobs:
 
       - name: Upload Android integration diagnostics
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: OT-Diary-2.2.4-android-integration-diagnostics
