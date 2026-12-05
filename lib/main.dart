@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';
 
@@ -21,8 +22,21 @@ Future<void> main() async {
   await DatabaseService.initialize();
   if (!DatabaseService.isLoggedIn) await ExtraTools.clearWidget();
 
-  await NotificationService.init();
-  await NotificationService.rescheduleOnBoot();
+  // Notifications are optional startup functionality. A plugin/channel
+  // failure must not prevent the diary itself from opening.
+  try {
+    await NotificationService.init();
+    await NotificationService.rescheduleOnBoot();
+  } catch (error, stackTrace) {
+    FlutterError.reportError(
+      FlutterErrorDetails(
+        exception: error,
+        stack: stackTrace,
+        library: 'OT Diary startup',
+        context: ErrorDescription('while initializing notifications'),
+      ),
+    );
+  }
 
   SystemChrome.setSystemUIOverlayStyle(
     SystemUiOverlayStyle(
