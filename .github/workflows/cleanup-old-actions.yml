@@ -30,6 +30,7 @@ jobs:
           set -euo pipefail
           REPO="${GITHUB_REPOSITORY}"
           BRANCH="${GITHUB_REF_NAME}"
+          export BRANCH
 
           # These are the two build workflows only. Never prune cleanup-workflow
           # runs or runs belonging to main/other branches.
