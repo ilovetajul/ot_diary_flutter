@@ -11,6 +11,13 @@ class PdfService {
     'May', 'June', 'July', 'August',
     'September', 'October', 'November', 'December',
   ];
+  static String monthNameFor(int month) {
+    if (month < 1 || month > 12) {
+      throw ArgumentError.value(month, 'month', 'Must be between 1 and 12');
+    }
+    return _months[month - 1];
+  }
+
   static const _days = [
     'Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat',
   ];
@@ -23,7 +30,7 @@ class PdfService {
   }) async {
     final pdf = pw.Document();
 
-    final monthName  = _months[month];
+    final monthName  = monthNameFor(month);
     final totalHours = otData.values.fold(0.0, (a, b) => a + b);
     final otEarning  = totalHours * profile.rate;
     final totalSal   = profile.basic + profile.allowance + otEarning;
@@ -189,7 +196,7 @@ class PdfService {
               ...sortedDays.asMap().entries.map((e) {
                 final idx = e.key;
                 final d   = e.value;
-                final dow = DateTime(year, month + 1, d).weekday % 7;
+                final dow = DateTime(year, month, d).weekday % 7;
                 final hrs = otData[d] ?? 0.0;
                 final bg  = idx.isEven
                     ? PdfColors.white
