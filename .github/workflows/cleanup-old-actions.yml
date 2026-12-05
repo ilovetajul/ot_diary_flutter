@@ -4,6 +4,13 @@ on:
   push:
     branches:
       - fix/ot-diary-v2.2.4-reliability-hardening
+  workflow_run:
+    workflows:
+      - "OT Diary — Safe APK Build"
+      - "OT Diary 2.2.4 — Production Readiness CI"
+    types: [completed]
+    branches:
+      - fix/ot-diary-v2.2.4-reliability-hardening
   workflow_dispatch:
 
 permissions:
@@ -17,7 +24,7 @@ concurrency:
 
 jobs:
   cleanup:
-    name: Keep latest 3 completed runs
+    name: Keep latest 2 completed runs
     runs-on: ubuntu-24.04
     steps:
       - name: Delete older completed workflow runs and their artifacts
@@ -28,7 +35,7 @@ jobs:
           set -euo pipefail
 
           REPO="${GITHUB_REPOSITORY}"
-          KEEP=3
+          KEEP=2
 
           echo "Listing completed workflow runs for ${REPO}..."
           mapfile -t RUN_IDS < <(
