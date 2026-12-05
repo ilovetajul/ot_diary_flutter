@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout committed source
         uses: actions/checkout@v4
@@ -310,7 +310,7 @@ jobs:
           fi
 
   firebase-rules:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout committed rules and tests
         uses: actions/checkout@v4
