@@ -17,7 +17,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ot-diary-stability-${{ github.ref }}
+  group: ot-diary-stability-${{ github.event.pull_request.head.ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
@@ -291,6 +291,20 @@ jobs:
       # avoids rebuilding while the device is connected.
       - name: Prebuild Android integration-test APK
         run: flutter build apk --debug --target=integration_test/database_service_emulator_test.dart
+
+      - name: Release build-only Android SDK space before emulator install
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s build/app/outputs/flutter-apk/app-debug.apk
+          echo "Disk space before post-build cleanup:"
+          df -h /
+          # The integration APK is already compiled. The emulator runtime
+          # does not use the Android NDK or CMake toolchain.
+          sudo rm -rf "$ANDROID_HOME/ndk" "$ANDROID_HOME/cmake"
+          echo "Disk space after post-build cleanup:"
+          df -h /
+          test -s build/app/outputs/flutter-apk/app-debug.apk
 
       - name: Enable KVM hardware acceleration for Android Emulator
         shell: bash
