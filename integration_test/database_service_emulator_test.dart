@@ -461,6 +461,15 @@ void main() {
     expect((await cloudHolidayTombstone.get()).value, false);
     expect((await cloudName.get()).value, 'Cloud Name');
     expect((await cloudRate.get()).value, 80);
+
+    // A retry after a completed restore must be safe and must not duplicate
+    // OT records or recreate cloud values that already exist.
+    final retrySummary = await ExtraTools.restoreMissing(backup);
+    expect(retrySummary.otRecords, 0);
+    expect(retrySummary.pendingSync, isFalse);
+    expect((await cloudOt.get()).value, 6.5);
+    expect((await cloudTarget.get()).value, 150);
+    expect((await cloudHolidayTombstone.get()).value, false);
   });
 
   testWidgets(
