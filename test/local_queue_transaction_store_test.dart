@@ -151,7 +151,10 @@ void main() {
         jsonEncode({'state': 'pending', 'snapshot': snapshot}),
       );
 
-      await store.recoverTransactionJournal(preferences, 'user-a');
+      // A fresh store instance models the next app process starting after
+      // the previous process stopped with a durable pending journal.
+      final restartedStore = LocalQueueTransactionStore();
+      await restartedStore.recoverTransactionJournal(preferences, 'user-a');
 
       expect(preferences.getString('profile_user-a'), oldProfile);
       expect(preferences.getString('ot_pending_sync_user-a'), oldQueue);
