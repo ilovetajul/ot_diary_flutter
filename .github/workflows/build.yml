@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ot-diary-build-${{ github.event.pull_request.head.ref || github.ref_name }}
+  group: ot-diary-build-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
