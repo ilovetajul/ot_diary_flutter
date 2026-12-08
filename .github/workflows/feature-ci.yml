@@ -82,6 +82,20 @@ jobs:
           flutter --version
           flutter doctor --verbose
 
+      - name: Reclaim runner disk space before Android SDK installation
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Disk space before cleanup:"
+          df -h /
+          # Remove image-preinstalled SDKs/toolchains not used by this workflow.
+          # The workflow installs its pinned NDK, CMake and emulator image below.
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost
+          sudo rm -rf "$ANDROID_HOME/ndk" "$ANDROID_HOME/cmake" "$ANDROID_HOME/system-images"
+          mkdir -p "$ANDROID_HOME/ndk" "$ANDROID_HOME/cmake" "$ANDROID_HOME/system-images"
+          echo "Disk space after cleanup:"
+          df -h /
+
       - name: Install Android SDK and NDK
         uses: android-actions/setup-android@v3
         with:
