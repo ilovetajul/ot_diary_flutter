@@ -473,6 +473,64 @@ void main() {
   });
 
   testWidgets(
+      'resumes a partially applied cloud restore without overwriting committed records',
+      (tester) async {
+    const year = 2028;
+    const month = 1;
+    final committedDay = database.ref('users/$userId/ot/2028_01/1');
+    final missingDay = database.ref('users/$userId/ot/2028_01/2');
+
+    // Model an earlier restore attempt that committed its first cloud record
+    // before the app stopped. The retry receives the original full backup.
+    await committedDay.set(2.75);
+    await preferences.remove('ot_${userId}_2028_01');
+
+    final backup = <String, dynamic>{
+      'format': 'ot-diary-backup-v1',
+      'uid': userId,
+      'complete': false,
+      'status': 'PARTIAL',
+      'profile': <String, dynamic>{},
+      'ot': {
+        '2028_01': {'1': 2.75, '2': 4.5},
+      },
+      'targets': <String, dynamic>{},
+      'holidays': <String>[],
+      'pendingOperations': <Map<String, dynamic>>[],
+    };
+
+    final resumed = await ExtraTools.restoreMissing(
+      backup,
+      restoreTargets: false,
+      restoreHolidays: false,
+      restoreProfile: false,
+    );
+
+    expect(resumed.otRecords, 1);
+    expect(resumed.alreadyPresent, 1);
+    expect(resumed.pendingSync, isFalse);
+    expect((await committedDay.get()).value, 2.75);
+    expect((await missingDay.get()).value, 4.5);
+
+    final cached = await DatabaseService.getMonthData(year, month);
+    expect(cached, containsPair(1, 2.75));
+    expect(cached, containsPair(2, 4.5));
+
+    // Replaying the same backup after the partial retry is fully safe.
+    final retry = await ExtraTools.restoreMissing(
+      backup,
+      restoreTargets: false,
+      restoreHolidays: false,
+      restoreProfile: false,
+    );
+    expect(retry.otRecords, 0);
+    expect(retry.alreadyPresent, 2);
+    expect(retry.pendingSync, isFalse);
+    expect((await committedDay.get()).value, 2.75);
+    expect((await missingDay.get()).value, 4.5);
+  });
+
+  testWidgets(
       'keeps OT restore independent of a pending whole-profile update',
       (tester) async {
     database.goOffline();
