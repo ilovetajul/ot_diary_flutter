@@ -248,6 +248,19 @@ jobs:
               raise SystemExit("Maven Central repository configuration is missing.")
           PY
 
+      - name: Reclaim runner disk space before Android emulator setup
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Disk space before integration cleanup:"
+          df -h /
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost
+          sudo rm -rf "$ANDROID_HOME/ndk" "$ANDROID_HOME/cmake" "$ANDROID_HOME/system-images"
+          mkdir -p "$ANDROID_HOME/ndk" "$ANDROID_HOME/cmake" "$ANDROID_HOME/system-images"
+          sudo rm -rf "$HOME/.gradle/caches" "$HOME/.gradle/daemon" "$HOME/.gradle/native"
+          echo "Disk space after integration cleanup:"
+          df -h /
+
       - name: Install Android SDK and NDK
         uses: android-actions/setup-android@v3
         with:
