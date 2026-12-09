@@ -1,0 +1,27 @@
+name: OT Diary Runner Availability Probe
+
+on:
+  push:
+    branches:
+      - fix/ot-diary-v2.2.3.2-quality-9
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ot-diary-runner-probe-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  runner-probe:
+    name: Verify GitHub-hosted runner allocation
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Confirm runner started
+        run: |
+          echo "RUNNER_PROBE_STARTED"
+          echo "OS: $RUNNER_OS"
+          echo "ARCH: $RUNNER_ARCH"
+          echo "UTC: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          echo "RUNNER_PROBE_PASSED"
