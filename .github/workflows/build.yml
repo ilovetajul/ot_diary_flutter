@@ -276,33 +276,9 @@ jobs:
           arch: x86_64
           cores: 2
           emulator-boot-timeout: 900
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics -memory 2048
           disable-animations: true
-          script: |
-            set -euo pipefail
-            if [ "$RELEASE_SIGNING_STATUS" = "configured" ]; then
-              APK="build/app/outputs/flutter-apk/app-x86_64-release.apk"
-              test -s "$APK"
-              APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
-              "$APKSIGNER" verify --verbose "$APK"
-              echo "Installing signed x86_64 release split on Android 11."
-            else
-              APK="build/app/outputs/flutter-apk/app-debug.apk"
-              test -s "$APK"
-              echo "::warning::No release signing secrets configured; Android 11 install test uses the signed debug APK."
-            fi
-            adb devices
-            adb shell getprop ro.build.version.release
-            adb install "$APK"
-            adb logcat -c
-            adb shell monkey -p com.otdiary.app -c android.intent.category.LAUNCHER 1
-            sleep 10
-            adb shell dumpsys activity activities | grep -F "com.otdiary.app"
-            test -n "$(adb shell pidof com.otdiary.app | tr -d '\r')"
-            if adb logcat -d -t 2500 | grep -E 'FATAL EXCEPTION|Process: com\.otdiary\.app'; then
-              echo "::error::OT Diary crashed during Android 11 launch test."
-              exit 1
-            fi
+          script: bash tool/android11_install_launch_test.sh
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
