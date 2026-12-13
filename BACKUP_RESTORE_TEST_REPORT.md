@@ -64,3 +64,26 @@ Safe Build Run #227 COMPLETED FAILURE ONLY at `Production release gate`:
 Debug and unsigned release-mode artifacts were built/uploaded before this intentional gate. This is not a production-signed APK.
 
 The above evidence is for source commit 84a593fe; report-only commits follow it. Latest documentation head has a fresh CI run pending/in progress.
+
+
+## 2.2.4 — CI regression confirmation (2026-12-02)
+
+Production Readiness CI Run #46934705475 completed **SUCCESS** on source commit `577426d898b8ff0fb00c461fc427aac120f5fc1e`.
+
+- Flutter Analyze: PASS.
+- Unit and widget tests: **79 PASS**.
+- Coverage: **29.75% overall**; all enforced coverage gates PASS.
+- Android/Firebase Emulator Integration: **9/9 PASS**.
+- Firebase Database and Storage Rules Emulator: **13/13 PASS**.
+- Debug APK and unsigned release-mode APK: built and uploaded.
+
+The nine Android integration cases exercised online/offline OT save and sync, cloud-wins OT/profile/settings reconciliation, safe offline backup export, missing-data restore, pending profile versus OT restore isolation, and account-switch queue isolation.
+
+Artifacts:
+- [Debug APK](https://github.com/ilovetajul/ot_diary_flutter/actions/runs/46934705475/artifacts/15637310904)
+- [Unsigned release-mode test APK](https://github.com/ilovetajul/ot_diary_flutter/actions/runs/46934705475/artifacts/15637440893)
+- [Coverage report](https://github.com/ilovetajul/ot_diary_flutter/actions/runs/46934705475/artifacts/15636837587)
+
+**Still open:** real-device backup/restore, force-stop/reboot and two-device checks; concurrent snapshot/edit race; partial restore failure and repeated-restore scenarios; old-data migration. The passing emulator suite is strong regression evidence, not a complete physical-device or production data-integrity sign-off.
+
+Status: **EMULATOR REGRESSION PASS; PHYSICAL / PRODUCTION VALIDATION PENDING.**

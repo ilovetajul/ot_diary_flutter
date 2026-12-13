@@ -1,7 +1,7 @@
 name: ot_diary
 description: OT Diary - আধুনিক ওভারটাইম ট্র্যাকার
 publish_to: 'none'
-version: 2.2.3+7
+version: 2.2.4+8
 
 environment:
   sdk: '>=3.0.0 <4.0.0'
@@ -39,6 +39,8 @@ dependencies:
 
 dev_dependencies:
   flutter_test:
+    sdk: flutter
+  integration_test:
     sdk: flutter
   flutter_lints: ^4.0.0
   flutter_launcher_icons: ^0.13.1

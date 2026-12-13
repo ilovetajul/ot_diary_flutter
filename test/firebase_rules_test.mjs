@@ -52,6 +52,25 @@ try {
     await assertSucceeds(databaseSet(databaseRef(user1Db, 'users/user1/ot/2026_11/1'), 3.5));
   });
 
+  await check('profile rejects password, token and unknown fields', async () => {
+    await assertFails(databaseSet(databaseRef(user1Db, 'users/user1/profile/password'), 'must-not-store'));
+    await assertFails(databaseSet(databaseRef(user1Db, 'users/user1/profile/refreshToken'), 'must-not-store'));
+    await assertFails(databaseSet(databaseRef(user1Db, 'users/user1/profile/unknownField'), 'not-allowed'));
+  });
+
+  await check('profile numeric and text limits enforced', async () => {
+    await assertSucceeds(databaseSet(databaseRef(user1Db, 'users/user1/profile/basic'), 100000000));
+    await assertFails(databaseSet(databaseRef(user1Db, 'users/user1/profile/basic'), 100000001));
+    await assertSucceeds(databaseSet(databaseRef(user1Db, 'users/user1/profile/allowance'), 100000000));
+    await assertFails(databaseSet(databaseRef(user1Db, 'users/user1/profile/allowance'), 100000001));
+    await assertSucceeds(databaseSet(databaseRef(user1Db, 'users/user1/profile/rate'), 1000000));
+    await assertFails(databaseSet(databaseRef(user1Db, 'users/user1/profile/rate'), 1000001));
+    await assertSucceeds(databaseSet(databaseRef(user1Db, 'users/user1/profile/name'), 'A'.repeat(100)));
+    await assertFails(databaseSet(databaseRef(user1Db, 'users/user1/profile/name'), 'A'.repeat(101)));
+    await assertSucceeds(databaseSet(databaseRef(user1Db, 'users/user1/profile/email'), 'a'.repeat(245) + '@x.com'));
+    await assertFails(databaseSet(databaseRef(user1Db, 'users/user1/profile/email'), 'a'.repeat(250) + '@x.com'));
+  });
+
   await check('foreign UID read/write denied', async () => {
     await assertFails(databaseGet(databaseRef(user1Db, 'users/user2/profile')));
     await assertFails(databaseSet(databaseRef(user1Db, 'users/user2/ot/2026_11/1'), 2));

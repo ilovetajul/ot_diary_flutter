@@ -9,6 +9,7 @@ import '../models/user_profile.dart';
 import '../services/database_service.dart';
 import '../services/extra_tools.dart';
 import '../services/notification_service.dart';
+import '../utils/profile_input_validator.dart';
 import 'auth_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -239,20 +240,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         onPressed: saving
                             ? null
                             : () async {
-                                final basic =
-                                    double.tryParse(basicController.text);
-                                final allowance =
-                                    double.tryParse(allowanceController.text);
-                                final rate =
-                                    double.tryParse(rateController.text);
-
-                                if (nameController.text.trim().isEmpty ||
-                                    basic == null ||
-                                    allowance == null ||
-                                    rate == null ||
-                                    basic < 0 ||
-                                    allowance < 0 ||
-                                    rate < 0) {
+                                final basic = ProfileInputValidator.parseNonNegativeFinite(basicController.text,max: ProfileInputValidator.maxBasicSalary);
+                                final allowance = ProfileInputValidator.parseNonNegativeFinite(allowanceController.text,max: ProfileInputValidator.maxAllowance);
+                                final rate = ProfileInputValidator.parseNonNegativeFinite(rateController.text,max: ProfileInputValidator.maxOtRate);
+                                if (!ProfileInputValidator.isValidName(nameController.text) || !ProfileInputValidator.isValidId(idController.text) || basic == null || allowance == null || rate == null) {
                                   _showToast(
                                     'নাম ও বেতনের সঠিক তথ্য দিন।',
                                     error: true,
@@ -707,7 +698,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const SizedBox(height: 28),
           Center(
             child: Text(
-              'OT Diary · Version 2.2.2',
+              'OT Diary · Version 2.2.4',
               style: TextStyle(
                 color: AppColors.muted,
                 fontSize: 11,

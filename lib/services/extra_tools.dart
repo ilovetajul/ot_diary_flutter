@@ -12,23 +12,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/user_profile.dart';
 import '../utils/ot_entry_validator.dart';
+import '../utils/ot_backup_merger.dart';
+import '../utils/backup_settings_merger.dart';
+import '../utils/profile_input_validator.dart';
+import '../utils/holiday_restore_reconciler.dart';
+import '../utils/restore_summary.dart';
 import 'database_service.dart';
-
-class RestoreSummary {
-  const RestoreSummary({
-    required this.otRecords,
-    required this.targets,
-    required this.holidays,
-    required this.profileFields,
-    required this.pendingSync,
-  });
-
-  final int otRecords;
-  final int targets;
-  final int holidays;
-  final int profileFields;
-  final bool pendingSync;
-}
 
 class ExtraTools {
   static const _channel = MethodChannel('com.otdiary.app/tools');
@@ -118,25 +107,20 @@ class ExtraTools {
       throw ArgumentError('Invalid target');
     }
     final uid = account;
-    final prefs = await SharedPreferences.getInstance();
-    final key = 'ot_target_${uid}_${monthKey(year, month)}';
-    final hadValue = prefs.containsKey(key);
-    final oldValue = prefs.getDouble(key);
-    final saved = await prefs.setDouble(key, hours);
-    if (!saved) throw StateError('Could not save local monthly target');
-    try {
-      await DatabaseService.queueUserSetting(
-        _targetCloudPath(uid, year, month),
-        value: hours,
-      );
-    } catch (_) {
-      if (hadValue && oldValue != null) {
-        await prefs.setDouble(key, oldValue);
-      } else {
-        await prefs.remove(key);
-      }
-      rethrow;
-    }
+    await DatabaseService.queueUserSetting(
+      _targetCloudPath(uid, year, month),
+      value: hours,
+      localMutation: (prefs) async {
+        final saved = await prefs.setDouble(
+          'ot_target_${uid}_${monthKey(year, month)}',
+          hours,
+        );
+        if (!saved) {
+          throw StateError('Could not save local monthly target');
+        }
+        return hours;
+      },
+    );
   }
 
   static Future<Set<String>> holidays() async {
@@ -227,26 +211,21 @@ class ExtraTools {
       throw ArgumentError('Invalid holiday date');
     }
     final uid = account;
-    final prefs = await SharedPreferences.getInstance();
-    final key = 'ot_holidays_$uid';
-    final oldValues = (prefs.getStringList(key) ?? <String>[]).toSet();
-    final values = Set<String>.from(oldValues);
     final date = dateKey(year, month, day);
-    final remove = !values.add(date);
-    if (remove) values.remove(date);
-    final saved = await prefs.setStringList(key, values.toList());
-    if (!saved) throw StateError('Could not save local holiday');
-    try {
-      // Persist false as a tombstone instead of deleting the cloud node.
-      // This prevents stale devices from recreating a removed holiday.
-      await DatabaseService.queueUserSetting(
-        _holidayCloudPath(uid, year, month, day),
-        value: !remove,
-      );
-    } catch (_) {
-      await prefs.setStringList(key, oldValues.toList());
-      rethrow;
-    }
+    // Persist false as a tombstone instead of deleting the cloud node. The
+    // local cache and queue value are committed in one journaled transaction.
+    await DatabaseService.queueUserSetting(
+      _holidayCloudPath(uid, year, month, day),
+      localMutation: (prefs) async {
+        final key = 'ot_holidays_$uid';
+        final values = (prefs.getStringList(key) ?? <String>[]).toSet();
+        final remove = !values.add(date);
+        if (remove) values.remove(date);
+        final saved = await prefs.setStringList(key, values.toList());
+        if (!saved) throw StateError('Could not save local holiday');
+        return !remove;
+      },
+    );
   }
   static Future<bool> publishWidget(int year, int month, Map<int, double> data) async {
     final now = DateTime.now();
@@ -353,8 +332,19 @@ class ExtraTools {
   // partial. Local cache and durable pending operations are included as data.
   static Future<Map<String, dynamic>> snapshot() async {
     final uid = account;
-    final prefs = await SharedPreferences.getInstance();
-    final ot = <String, Map<String, double>>{};
+    // Capture local caches and the durable queue before network I/O. If sync
+    // completes while the cloud snapshot is loading, this captured queue still
+    // preserves every local operation that existed at the snapshot boundary.
+    final localState = await DatabaseService.localBackupState(userId: uid);
+    if (account != uid) throw StateError('Account changed');
+    final localPreferences = Map<String, Object?>.from(
+      localState['preferences'] as Map,
+    );
+    final decodedQueue = Map<String, dynamic>.from(
+      localState['pendingQueue'] as Map,
+    );
+    final localOt = <String, Map<String, double>>{};
+    Object? cloudOt;
     final cloudTargets = <String, double>{};
     final cloudHolidays = <String>{};
     final cloudHolidayTombstones = <String>{};
@@ -375,13 +365,7 @@ class ExtraTools {
           if (cloudProfile is Map) {
             profile = _safeProfile(cloudProfile);
           }
-          final months = raw['ot'];
-          if (months is Map) {
-            for (final entry in months.entries) {
-              final key = '${entry.key}';
-              if (validMonth(key)) ot[key] = decodeDays(entry.value, key);
-            }
-          }
+          cloudOt = raw['ot'];
           final settings = raw['settings'];
           if (settings is Map) {
             final monthlyTargets = settings['monthlyTargets'];
@@ -431,153 +415,99 @@ class ExtraTools {
     }
 
     if (account != uid) throw StateError('Account changed');
-    // Add local months missing from cloud; cloud values remain the base.
+    // Keep validated local month caches separate; the merger applies cloud precedence.
     final prefix = 'ot_${uid}_';
-    for (final key in prefs.getKeys().where((key) => key.startsWith(prefix))) {
-      final month = key.substring(prefix.length);
-      if (!validMonth(month)) continue;
-      final raw = prefs.getString(key);
-      if (raw == null) continue;
-      final decoded = decodeDays(jsonDecode(raw), month);
-      final combined = ot.putIfAbsent(month, () => <String, double>{});
-      for (final entry in decoded.entries) {
-        combined.putIfAbsent(entry.key, () => entry.value);
-      }
+    for (final entry in localPreferences.entries.where(
+      (entry) => entry.key.startsWith(prefix),
+    )) {
+      final month = entry.key.substring(prefix.length);
+      if (!validMonth(month) || entry.value is! String) continue;
+      final decoded = decodeDays(jsonDecode(entry.value as String), month);
+      localOt[month] = decoded;
     }
     if (profile == null) {
-      final cached = prefs.getString('profile_$uid');
+      final cached = localPreferences['profile_$uid'] as String?;
       if (cached != null) {
         profile = _safeProfile(jsonDecode(cached) as Map);
       }
     }
 
     // Preserve the exact durable queue in the backup, without credentials.
-    // Its operations are also applied to the consolidated OT/profile data.
+    // Merge its settings using the same cloud-wins / setIfAbsent semantics as
+    // restore. This prevents stale local values from overriding cloud data.
     final pendingOperations = <Map<String, dynamic>>[];
-    final rawQueue = prefs.getString('ot_pending_sync_$uid');
-    if (rawQueue != null && rawQueue.isNotEmpty) {
-      final decodedQueue = jsonDecode(rawQueue);
-      if (decodedQueue is! Map) {
-        throw const FormatException('Pending queue malformed; original queue preserved.');
+    final mergerQueue = <String, dynamic>{};
+    for (final entry in decodedQueue.entries) {
+      final path = '${entry.key}';
+      if (!path.startsWith('users/$uid/')) {
+        throw const FormatException('Pending queue contains a foreign account path.');
       }
-      for (final entry in decodedQueue.entries) {
-        final path = '${entry.key}';
-        if (!path.startsWith('users/$uid/')) {
-          throw const FormatException('Pending queue contains a foreign account path.');
-        }
-        if (entry.value is! Map) {
-          throw const FormatException('Pending queue operation malformed.');
-        }
-        final item = Map<String, dynamic>.from(entry.value as Map);
-        final operation = item['operation'];
-        if (!['set', 'setIfAbsent', 'update', 'remove'].contains(operation)) {
-          throw const FormatException('Pending queue operation is unknown.');
-        }
-        pendingOperations.add(<String, dynamic>{
-          'path': path,
-          'operation': operation,
-          if (operation != 'remove')
-            'value': path == 'users/$uid/profile' && item['value'] is Map
-                ? _safeProfile(item['value'] as Map)
-                : item['value'],
-        });
-        if (path == 'users/$uid/profile' &&
-            operation == 'update' &&
-            item['value'] is Map) {
-          profile = <String, dynamic>{
-            ...?profile,
-            ..._safeProfile(item['value'] as Map),
-          };
-        }
-        final profileFieldPrefix = 'users/$uid/profile/';
-        if (path.startsWith(profileFieldPrefix)) {
-          final field = path.substring(profileFieldPrefix.length);
-          if (!['name', 'idNo', 'basic', 'allowance', 'rate', 'email'].contains(field)) {
-            throw const FormatException('Pending profile field is not supported');
-          }
-          if (operation == 'remove') {
-            profile?.remove(field);
-          } else {
-            profile = <String, dynamic>{
-              ...?profile,
-              field: item['value'],
-            };
-          }
-          continue;
-        }
-        final targetPathPrefix = 'users/$uid/settings/monthlyTargets/';
-        if (path.startsWith(targetPathPrefix)) {
-          final month = path.substring(targetPathPrefix.length);
-          if (!validMonth(month)) continue;
-          if (operation == 'remove') {
-            cloudTargets.remove(month);
-          } else {
-            final hours = double.tryParse('${item['value']}');
-            if (hours == null || !hours.isFinite || hours <= 0 || hours > 744) {
-              throw const FormatException('Pending target value is invalid.');
-            }
-            cloudTargets[month] = hours;
-          }
-          continue;
-        }
-        final holidayPathPrefix = 'users/$uid/settings/holidays/';
-        if (path.startsWith(holidayPathPrefix)) {
-          final parts = path.substring(holidayPathPrefix.length).split('/');
-          if (parts.length != 2 || !validMonth(parts[0])) continue;
-          final date = parts[1];
-          final dateParts = date.split('_');
-          if (dateParts.length != 3 ||
-              !OtEntryValidator.isValidDate(
-                int.tryParse(dateParts[0]) ?? 0,
-                int.tryParse(dateParts[1]) ?? 0,
-                int.tryParse(dateParts[2]) ?? 0,
-              )) throw const FormatException('Pending holiday date is invalid.');
-          if (operation == 'remove' || item['value'] == false) {
-            cloudHolidays.remove(date);
-            cloudHolidayTombstones.add(date);
-          } else if (item['value'] == true) {
-            cloudHolidays.add(date);
-            cloudHolidayTombstones.remove(date);
-          } else {
-            throw const FormatException('Pending holiday value is invalid.');
-          }
-          continue;
-        }
-        final pathPrefix = 'users/$uid/ot/';
-        if (!path.startsWith(pathPrefix)) continue;
-        final parts = path.substring(pathPrefix.length).split('/');
-        if (parts.isEmpty || !validMonth(parts.first)) continue;
-        if (parts.length == 1 && operation == 'remove') {
-          ot.remove(parts.first);
-        } else if (parts.length == 2) {
-          final month = ot.putIfAbsent(parts[0], () => <String, double>{});
-          if (operation == 'remove') {
-            month.remove(parts[1]);
-          } else if (operation == 'set') {
-            final decoded = decodeDays({parts[1]: item['value']}, parts[0]);
-            if (decoded.isEmpty) {
-              throw const FormatException('Pending OT value is invalid.');
-            }
-            month.addAll(decoded);
-          }
-        }
+      if (entry.value is! Map) {
+        throw const FormatException('Pending queue operation malformed.');
       }
+      final item = Map<String, dynamic>.from(entry.value as Map);
+      final operation = item['operation'];
+      if (!['set', 'setIfAbsent', 'update', 'remove'].contains(operation)) {
+        throw const FormatException('Pending queue operation is unknown.');
+      }
+
+      final safeItem = Map<String, dynamic>.from(item);
+      if (path == 'users/$uid/profile' &&
+          operation == 'update' &&
+          item['value'] is Map) {
+        safeItem['value'] = _safeProfile(item['value'] as Map);
+      }
+      mergerQueue[path] = safeItem;
+
+      pendingOperations.add(<String, dynamic>{
+        'path': path,
+        'operation': operation,
+        if (operation != 'remove')
+          'value': path == 'users/$uid/profile' && item['value'] is Map
+              ? _safeProfile(item['value'] as Map)
+              : item['value'],
+      });
     }
 
-    final targets = Map<String, double>.from(cloudTargets);
+    final mergedSettings = BackupSettingsMerger.merge(
+      userId: uid,
+      profile: profile,
+      cloudTargets: cloudTargets,
+      cloudHolidays: cloudHolidays,
+      cloudHolidayTombstones: cloudHolidayTombstones,
+      pendingQueue: mergerQueue,
+    );
+    profile = mergedSettings.profile;
+
+    final ot = OtBackupMerger.merge(
+      cloudOt: cloudOt,
+      localOt: localOt,
+      pendingQueue: decodedQueue,
+      userId: uid,
+    );
+
+    final targets = Map<String, double>.from(mergedSettings.targets);
     final targetPrefix = 'ot_target_${uid}_';
-    for (final key in prefs.getKeys().where((key) => key.startsWith(targetPrefix))) {
-      final month = key.substring(targetPrefix.length);
-      final value = prefs.getDouble(key);
-      if (validMonth(month) && value != null && value.isFinite && value > 0 && value <= 744) {
+    for (final entry in localPreferences.entries.where(
+      (entry) => entry.key.startsWith(targetPrefix),
+    )) {
+      final month = entry.key.substring(targetPrefix.length);
+      final value = entry.value is double ? entry.value as double : null;
+      if (validMonth(month) &&
+          !mergedSettings.removedTargets.contains(month) &&
+          value != null && value.isFinite && value > 0 && value <= 744) {
         targets.putIfAbsent(month, () => value);
       }
     }
-    final holidaysSet = Set<String>.from(cloudHolidays)
-      ..addAll(prefs.getStringList('ot_holidays_$uid') ?? <String>[])
-      ..removeAll(cloudHolidayTombstones);
+    final cachedHolidays = localPreferences['ot_holidays_$uid'];
+    final holidaysSet = Set<String>.from(mergedSettings.holidays)
+      ..addAll(cachedHolidays is List
+          ? cachedHolidays.whereType<String>()
+          : <String>[])
+      ..removeAll(mergedSettings.holidayTombstones);
     final holidays = holidaysSet.toList();
-    final pendingPhoto = prefs.getString('ot_pending_profile_photo_$uid');
+    final pendingPhoto =
+        localPreferences['ot_pending_profile_photo_$uid'] as String?;
     final hasPendingPhoto = pendingPhoto != null && pendingPhoto.isNotEmpty;
     final complete = cloudComplete && !hasPendingPhoto;
     if (hasPendingPhoto) {
@@ -586,7 +516,7 @@ class ExtraTools {
       reason = 'সব প্রয়োজনীয় Cloud Data যাচাই করা যায়নি।';
     }
 
-    return <String, dynamic>{
+    final backup = <String, dynamic>{
       'format': 'ot-diary-backup-v1',
       'uid': uid,
       'complete': complete,
@@ -600,6 +530,13 @@ class ExtraTools {
       'pendingOperations': pendingOperations,
       'pendingPhotoUpload': hasPendingPhoto,
     };
+
+    // Export must pass the exact same validator used by Restore. In particular,
+    // do not label a cloud snapshot COMPLETE when a queued operation has a
+    // supported UID prefix but an invalid path/value combination. Preserve the
+    // durable queue and fail the export rather than silently dropping an item.
+    validatedBackup(backup, uid);
+    return backup;
   }
   static Map<String, Map<String, double>> validatedBackup(
     Map<String, dynamic> backup,
@@ -745,10 +682,10 @@ class ExtraTools {
                 int.parse(parts[0].split('_')[1]),
                 day,
               ) ||
-              !['set', 'remove'].contains(operation)) {
+              !['set', 'setIfAbsent', 'remove'].contains(operation)) {
             throw const FormatException('Invalid pending OT operation');
           }
-          if (operation == 'set') {
+          if (operation != 'remove') {
             final hours = double.tryParse('$value');
             if (hours == null || !OtEntryValidator.isValidHours(hours) || hours <= 0) {
               throw const FormatException('Invalid pending OT hours');
@@ -783,6 +720,7 @@ class ExtraTools {
           }
           final dateParts = parts[1].split('_');
           if (dateParts.length != 3 ||
+              !parts[1].startsWith('${parts[0]}_') ||
               !OtEntryValidator.isValidDate(
                 int.tryParse(dateParts[0]) ?? 0,
                 int.tryParse(dateParts[1]) ?? 0,
@@ -806,8 +744,8 @@ class ExtraTools {
     }
     return result;
   }
-  // Online-only, non-destructive restore: server transactions fill absent days.
-  // Profile and avatar remain unchanged; profile metadata in backup is informational.
+  // Non-destructive restore fills absent OT and selected profile/settings fields.
+  // Existing values and tombstones are preserved; avatar bytes are not restored.
   static Future<RestoreSummary> restoreMissing(
     Map<String, dynamic> backup, {
     bool restoreOt = true,
@@ -820,178 +758,363 @@ class ExtraTools {
     if (await DatabaseService.hasPendingChanges()) {
       throw StateError('Existing pending changes must be resolved before restore');
     }
-    var online = DatabaseService.isOnline;
-    var restored = 0;
+
+    var restoredOt = 0;
+    var restoredTargets = 0;
+    var restoredHolidays = 0;
+    var restoredProfileFields = 0;
+    var alreadyPresent = 0;
+    var queuedForSync = 0;
+    var skipped = 0;
+
     if (restoreOt) {
       for (final month in data.entries) {
         for (final day in month.value.entries) {
-        if (account != uid) throw StateError('Account changed; restore stopped safely');
-        online = DatabaseService.isOnline;
-        if (online) {
-          try {
-            final result = await FirebaseDatabase.instance
-                .ref('users/$uid/ot/${month.key}/${day.key}')
-                .runTransaction((current) {
-              if (current != null) return Transaction.abort();
-              return Transaction.success(day.value);
-            }, applyLocally: false);
-            if (result.committed) restored++;
-          } catch (_) {
-            if (DatabaseService.isOnline) rethrow;
-            online = false;
+          if (account != uid) {
+            throw StateError('Account changed; restore stopped safely');
           }
+          if (DatabaseService.isOnline) {
+            try {
+              final result = await FirebaseDatabase.instance
+                  .ref('users/' + uid + '/ot/' + month.key + '/' + day.key)
+                  .runTransaction((current) {
+                if (current != null) return Transaction.abort();
+                return Transaction.success(day.value);
+              }, applyLocally: false);
+              if (result.committed) {
+                restoredOt++;
+              } else {
+                alreadyPresent++;
+              }
+              continue;
+            } catch (_) {
+              if (DatabaseService.isOnline) rethrow;
+            }
+          }
+
+          final parts = month.key.split('_');
+          final outcome = await DatabaseService.queueRestoreMissingOTDay(
+            int.parse(parts[0]),
+            int.parse(parts[1]),
+            int.parse(day.key),
+            day.value,
+          );
+          if (outcome.restored) restoredOt++;
+          if (outcome.alreadyPresent) alreadyPresent++;
+          if (outcome.queued) queuedForSync++;
+          if (outcome.skipped) skipped++;
         }
-          if (!online) {
-            final parts = month.key.split('_');
-            final queued = await DatabaseService.queueRestoreMissingOTDay(
-              int.parse(parts[0]),
-              int.parse(parts[1]),
-              int.parse(day.key),
-              day.value,
-            );
-            if (queued) restored++;
-          }
+
+        // Refresh the complete month cache after online set-if-absent checks.
+        // This adopts authoritative cloud values for days that already existed.
+        if (DatabaseService.isOnline && account == uid) {
+          final parts = month.key.split('_');
+          await DatabaseService.getMonthData(
+            int.parse(parts[0]),
+            int.parse(parts[1]),
+          );
         }
       }
     }
+
     final prefs = await SharedPreferences.getInstance();
     if (account != uid) throw StateError('Account changed');
-    var restoredTargets = 0;
     final targets = backup['targets'];
     if (restoreTargets && targets is Map) {
       for (final entry in targets.entries) {
-        final month = '${entry.key}';
-        final hours = double.tryParse('${entry.value}');
-        final key = 'ot_target_${uid}_$month';
+        final month = entry.key.toString();
+        final hours = double.tryParse(entry.value.toString());
         if (!validMonth(month) ||
             hours == null ||
             !hours.isFinite ||
             hours <= 0 ||
             hours > 744) {
+          skipped++;
           continue;
         }
         final parts = month.split('_');
         final year = int.parse(parts[0]);
         final monthNumber = int.parse(parts[1]);
-        final localExists = prefs.containsKey(key);
+        final key = 'ot_target_' + uid + '_' + month;
         final localValue = prefs.getDouble(key);
-        final safeLocal = localExists &&
+        final safeLocal = prefs.containsKey(key) &&
             localValue != null &&
             localValue.isFinite &&
             localValue > 0 &&
             localValue <= 744;
-        final valueToSync = safeLocal ? localValue : hours;
         if (!DatabaseService.isOnline) {
-          await DatabaseService.queueUserSetting(
+          var hadLocalValue = false;
+          final queued = await DatabaseService.queueUserSetting(
             _targetCloudPath(uid, year, monthNumber),
-            value: valueToSync,
             onlyIfAbsent: true,
+            localMutation: (lockedPrefs) async {
+              final cached = lockedPrefs.getDouble(key);
+              hadLocalValue = lockedPrefs.containsKey(key) &&
+                  cached != null &&
+                  cached.isFinite &&
+                  cached > 0 &&
+                  cached <= 744;
+              if (hadLocalValue) return cached;
+              final saved = await lockedPrefs.setDouble(key, hours);
+              if (!saved) {
+                throw StateError('Could not persist restored target ' + month);
+              }
+              return hours;
+            },
           );
-          restoredTargets++;
-          if (!safeLocal) {
-            final saved = await prefs.setDouble(key, hours);
-            if (!saved) throw StateError('Could not persist restored target $month');
+          if (!queued) {
+            skipped++;
+            continue;
           }
+          if (hadLocalValue) {
+            alreadyPresent++;
+          } else {
+            restoredTargets++;
+          }
+          queuedForSync++;
           continue;
         }
+
         final cloud = await DatabaseService.readCloudSettingResult(
           _targetCloudPath(uid, year, monthNumber),
         );
         if (!cloud.readable) {
           if (!DatabaseService.isOnline) {
-            await DatabaseService.queueUserSetting(
+            var hadLocalValue = false;
+            final queued = await DatabaseService.queueUserSetting(
               _targetCloudPath(uid, year, monthNumber),
-              value: valueToSync,
               onlyIfAbsent: true,
+              localMutation: (lockedPrefs) async {
+                final cached = lockedPrefs.getDouble(key);
+                hadLocalValue = lockedPrefs.containsKey(key) &&
+                    cached != null &&
+                    cached.isFinite &&
+                    cached > 0 &&
+                    cached <= 744;
+                if (hadLocalValue) return cached;
+                final saved = await lockedPrefs.setDouble(key, hours);
+                if (!saved) {
+                  throw StateError('Could not persist restored target ' + month);
+                }
+                return hours;
+              },
             );
-            restoredTargets++;
-            if (!safeLocal) {
-              final saved = await prefs.setDouble(key, hours);
-              if (!saved) throw StateError('Could not persist restored target $month');
+            if (!queued) {
+              skipped++;
+              continue;
             }
+            if (hadLocalValue) {
+              alreadyPresent++;
+            } else {
+              restoredTargets++;
+            }
+            queuedForSync++;
             continue;
           }
-          throw StateError('Cannot verify existing cloud target for $month');
+          throw StateError('Cannot verify existing cloud target for ' + month);
         }
+
         if (cloud.exists) {
-          // Cloud exists and Local is missing: rebuild only the missing local
-          // cache from Cloud. If both exist, preserve the existing local value.
-          final cloudValue = double.tryParse('${cloud.value}');
-          if (!safeLocal && cloudValue != null && cloudValue.isFinite &&
-              cloudValue > 0 && cloudValue <= 744) {
-            final saved = await prefs.setDouble(key, cloudValue);
-            if (!saved) throw StateError('Could not cache existing cloud target $month');
+          final cloudValue = double.tryParse(cloud.value.toString());
+          if (cloudValue != null &&
+              cloudValue.isFinite &&
+              cloudValue > 0 &&
+              cloudValue <= 744) {
+            if (!safeLocal || localValue != cloudValue) {
+              await DatabaseService.updateLocalUserData<void>(
+                (lockedPrefs) async {
+                  final saved = await lockedPrefs.setDouble(key, cloudValue);
+                  if (!saved) {
+                    throw StateError('Could not reconcile cloud target ' + month);
+                  }
+                },
+                userId: uid,
+              );
+              restoredTargets++;
+            } else {
+              alreadyPresent++;
+            }
+          } else {
+            skipped++;
           }
-          continue; // never overwrite an existing cloud target
+          continue;
         }
-        // Local may exist while Cloud is missing. Queue the current local
-        // value rather than skipping it or replacing it with older backup data.
-        await DatabaseService.queueUserSetting(
+
+        var hadLocalValue = false;
+        final queued = await DatabaseService.queueUserSetting(
           _targetCloudPath(uid, year, monthNumber),
-          value: valueToSync,
           onlyIfAbsent: true,
+          localMutation: (lockedPrefs) async {
+            final cached = lockedPrefs.getDouble(key);
+            hadLocalValue = lockedPrefs.containsKey(key) &&
+                cached != null &&
+                cached.isFinite &&
+                cached > 0 &&
+                cached <= 744;
+            if (hadLocalValue) return cached;
+            final saved = await lockedPrefs.setDouble(key, hours);
+            if (!saved) {
+              throw StateError('Could not persist restored target ' + month);
+            }
+            return hours;
+          },
         );
-        restoredTargets++;
-        if (!safeLocal) {
-          final saved = await prefs.setDouble(key, hours);
-          if (!saved) throw StateError('Could not persist restored target $month');
+        if (!queued) {
+          skipped++;
+          continue;
         }
+        if (hadLocalValue) {
+          alreadyPresent++;
+        } else {
+          restoredTargets++;
+        }
+        queuedForSync++;
       }
     }
 
-    var restoredHolidays = 0;
-    final holidays = backup['holidays'];
-    if (restoreHolidays && holidays is List) {
-      final localKey = 'ot_holidays_$uid';
-      final values = (prefs.getStringList(localKey) ?? <String>[]).toSet();
-      for (final item in uniqueValidHolidayDates(holidays)) {
-        if (!validHolidayDate(item)) continue;
+    final rawHolidays = backup['holidays'];
+    if (restoreHolidays && rawHolidays is List) {
+      final localKey = 'ot_holidays_' + uid;
+      final validDates = uniqueValidHolidayDates(rawHolidays);
+      skipped += rawHolidays.length - validDates.length;
+
+      for (final item in validDates) {
         final parts = item.split('_');
-        final path = 'users/$uid/settings/holidays/${parts[0]}_${parts[1]}/$item';
+        final path = 'users/' + uid + '/settings/holidays/' +
+            parts[0] + '_' + parts[1] + '/' + item;
+
         if (!DatabaseService.isOnline) {
-          await DatabaseService.queueUserSetting(
+          var addedLocally = false;
+          final queued = await DatabaseService.queueUserSetting(
             path,
-            value: true,
             onlyIfAbsent: true,
+            localMutation: (lockedPrefs) async {
+              final current =
+                  (lockedPrefs.getStringList(localKey) ?? <String>[]).toSet();
+              addedLocally = current.add(item);
+              final saved = await lockedPrefs.setStringList(
+                localKey,
+                current.toList(),
+              );
+              if (!saved) {
+                throw StateError('Could not persist restored holiday ' + item);
+              }
+              return true;
+            },
           );
-          values.add(item);
-          restoredHolidays++;
+          if (!queued) {
+            skipped++;
+            continue;
+          }
+          if (addedLocally) {
+            restoredHolidays++;
+          } else {
+            alreadyPresent++;
+          }
+          queuedForSync++;
           continue;
         }
+
         final cloud = await DatabaseService.readCloudSettingResult(path);
         if (!cloud.readable) {
           if (!DatabaseService.isOnline) {
-            await DatabaseService.queueUserSetting(
+            var addedLocally = false;
+            final queued = await DatabaseService.queueUserSetting(
               path,
-              value: true,
               onlyIfAbsent: true,
+              localMutation: (lockedPrefs) async {
+                final current =
+                    (lockedPrefs.getStringList(localKey) ?? <String>[]).toSet();
+                addedLocally = current.add(item);
+                final saved = await lockedPrefs.setStringList(
+                  localKey,
+                  current.toList(),
+                );
+                if (!saved) {
+                  throw StateError('Could not persist restored holiday ' + item);
+                }
+                return true;
+              },
             );
-            values.add(item);
-            restoredHolidays++;
+            if (!queued) {
+              skipped++;
+              continue;
+            }
+            if (addedLocally) {
+              restoredHolidays++;
+            } else {
+              alreadyPresent++;
+            }
+            queuedForSync++;
             continue;
           }
-          throw StateError('Cannot verify existing cloud holiday $item');
+          throw StateError('Cannot verify existing cloud holiday ' + item);
         }
+
         if (cloud.exists) {
-          // true means already present; false is a deletion tombstone and must
-          // not be resurrected from an older backup.
-          if (cloud.value == true && values.add(item)) restoredHolidays++;
+          final added = await DatabaseService.updateLocalUserData<bool>(
+            (lockedPrefs) async {
+              final current =
+                  (lockedPrefs.getStringList(localKey) ?? <String>[]).toSet();
+              final didAdd = HolidayRestoreReconciler.applyCloudValue(
+                current,
+                item,
+                cloudExists: true,
+                cloudValue: cloud.value,
+              );
+              final saved = await lockedPrefs.setStringList(
+                localKey,
+                current.toList(),
+              );
+              if (!saved) {
+                throw StateError('Could not reconcile restored holiday ' + item);
+              }
+              return didAdd;
+            },
+            userId: uid,
+          );
+          if (added) {
+            restoredHolidays++;
+          } else if (cloud.value == true) {
+            alreadyPresent++;
+          } else {
+            // A cloud deletion tombstone takes precedence over an old backup.
+            skipped++;
+          }
           continue;
         }
-        // Local may exist while Cloud is missing; add an idempotent cloud
-        // operation and preserve the existing local set.
-        await DatabaseService.queueUserSetting(
+
+        var addedLocally = false;
+        final queued = await DatabaseService.queueUserSetting(
           path,
-          value: true,
           onlyIfAbsent: true,
+          localMutation: (lockedPrefs) async {
+            final current =
+                (lockedPrefs.getStringList(localKey) ?? <String>[]).toSet();
+            addedLocally = current.add(item);
+            final saved = await lockedPrefs.setStringList(
+              localKey,
+              current.toList(),
+            );
+            if (!saved) {
+              throw StateError('Could not persist restored holiday ' + item);
+            }
+            return true;
+          },
         );
-        values.add(item);
-        restoredHolidays++;
+        if (!queued) {
+          skipped++;
+          continue;
+        }
+        if (addedLocally) {
+          restoredHolidays++;
+        } else {
+          alreadyPresent++;
+        }
+        queuedForSync++;
       }
-      final saved = await prefs.setStringList(localKey, values.toList());
-      if (!saved) throw StateError('Could not persist restored holiday cache');
     }
-    var restoredProfileFields = 0;
+
     if (restoreProfile) {
       final profile = backup['profile'];
       if (profile is Map) {
@@ -1001,33 +1124,52 @@ class ExtraTools {
           Object? safeValue;
           if (['name', 'idNo', 'email'].contains(field)) {
             final value = rawValue?.toString().trim() ?? '';
-            if (value.isEmpty || value.length > (field == 'email' ? 254 : 100) ||
+            if (value.isEmpty ||
+                value.length > (field == 'email' ? 254 : 100) ||
                 (field == 'email' && !value.contains('@'))) {
+              skipped++;
               continue;
             }
             safeValue = value;
           } else {
-            final value = double.tryParse('$rawValue');
-            final max = field == 'rate' ? 1000000.0 : 100000000.0;
-            if (value == null || !value.isFinite || value < 0 || value > max) {
+            final max = field == 'rate'
+                ? ProfileInputValidator.maxOtRate
+                : field == 'basic'
+                    ? ProfileInputValidator.maxBasicSalary
+                    : ProfileInputValidator.maxAllowance;
+            final value = ProfileInputValidator.parseNonNegativeFinite(
+              rawValue.toString(),
+              max: max,
+            );
+            if (value == null) {
+              skipped++;
               continue;
             }
             safeValue = value;
           }
-          if (await DatabaseService.queueRestoreProfileField(field, safeValue)) {
-            restoredProfileFields++;
-          }
+
+          final outcome = await DatabaseService.queueRestoreProfileField(
+            field,
+            safeValue,
+          );
+          if (outcome.restored) restoredProfileFields++;
+          if (outcome.alreadyPresent) alreadyPresent++;
+          if (outcome.queued) queuedForSync++;
+          if (outcome.skipped) skipped++;
         }
       }
     }
+
     if (account != uid) throw StateError('Account changed');
-    final pending = await DatabaseService.hasPendingChanges();
     return RestoreSummary(
-      otRecords: restored,
+      otRecords: restoredOt,
       targets: restoredTargets,
       holidays: restoredHolidays,
       profileFields: restoredProfileFields,
-      pendingSync: pending,
+      alreadyPresent: alreadyPresent,
+      queuedForSync: queuedForSync,
+      skipped: skipped,
+      pendingSync: await DatabaseService.hasPendingChanges(),
     );
   }
   static String csv(int year, int month, Map<int, double> data, double rate) {

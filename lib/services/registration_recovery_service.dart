@@ -16,8 +16,16 @@ class RegistrationRecoveryService {
 
   static Future<void> saveDraft(String email, UserProfile profile) async {
     final prefs = await SharedPreferences.getInstance();
+    final key = _emailKey(email);
+    // Never overwrite an earlier draft: it may be the only copy needed to
+    // recover an account created just before a previous process crash.
+    if (prefs.containsKey(key)) {
+      throw StateError(
+        'An existing registration recovery draft must be resolved by signing in first',
+      );
+    }
     final saved = await prefs.setString(
-      _emailKey(email),
+      key,
       jsonEncode(<String, dynamic>{'uid': null, 'profile': profile.toMap()}),
     );
     if (!saved) throw StateError('Could not persist registration recovery draft');
@@ -55,8 +63,36 @@ class RegistrationRecoveryService {
       if (emailRaw != null) {
         try {
           final draft = jsonDecode(emailRaw) as Map;
-          if (draft['uid'] == uid && draft['profile'] is Map) {
-            raw = jsonEncode(draft['profile']);
+          final draftProfile = draft['profile'];
+          final draftUid = draft['uid'];
+
+          // A crash can occur after Firebase creates the account but before
+          // the local email draft is bound to its UID. Only the authenticated
+          // account whose normalized email matches the draft may claim a
+          // strictly unclaimed (uid == null) draft. A draft already bound to
+          // another UID is never reassigned.
+          if (draftUid == uid && draftProfile is Map) {
+            raw = jsonEncode(draftProfile);
+          } else if (draftUid == null && draftProfile is Map) {
+            final candidate = UserProfile.fromMap(draftProfile);
+            if (candidate.email.trim().toLowerCase() != email ||
+                FirebaseAuth.instance.currentUser?.uid != uid ||
+                FirebaseAuth.instance.currentUser?.email?.trim().toLowerCase() != email) {
+              return null;
+            }
+
+            final profileJson = jsonEncode(candidate.toMap());
+            final uidSaved = await prefs.setString(_uidKey(uid), profileJson);
+            if (!uidSaved) return null;
+            if (FirebaseAuth.instance.currentUser?.uid != uid) return null;
+
+            // The UID-keyed copy is authoritative and durable even if this
+            // secondary email index update fails.
+            await prefs.setString(
+              _emailKey(email),
+              jsonEncode(<String, dynamic>{'uid': uid, 'profile': candidate.toMap()}),
+            );
+            raw = profileJson;
           }
         } catch (_) {
           return null;

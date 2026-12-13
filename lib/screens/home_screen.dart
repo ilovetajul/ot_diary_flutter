@@ -85,6 +85,9 @@ class _HomeScreenState extends State<HomeScreen> {
     await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => ExtraToolsScreen(
       profile: _profile, year: _currentYear, month: _currentMonth + 1, data: Map.of(_otData),
     )));
+    if (!mounted) return;
+    final refreshedProfile = await DatabaseService.getProfile();
+    if (refreshedProfile != null && mounted) setState(() => _profile = refreshedProfile);
     if (mounted) await _loadData();
   }
 

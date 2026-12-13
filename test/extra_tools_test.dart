@@ -116,6 +116,21 @@ void main() {
     };
     expect(() => ExtraTools.validatedBackup(backup, 'user1'), returnsNormally);
   });
+  test('backup accepts UID-owned set-if-absent OT restore operations', () {
+    final backup = <String, dynamic>{
+      'format': 'ot-diary-backup-v1',
+      'uid': 'user1',
+      'ot': <String, dynamic>{},
+      'pendingOperations': [
+        {
+          'path': 'users/user1/ot/2026_11/3',
+          'operation': 'setIfAbsent',
+          'value': 4.5,
+        },
+      ],
+    };
+    expect(() => ExtraTools.validatedBackup(backup, 'user1'), returnsNormally);
+  });
   test('backup rejects pending operation metadata from another UID', () {
     final backup = <String, dynamic>{
       'format': 'ot-diary-backup-v1',
@@ -127,6 +142,49 @@ void main() {
     };
     expect(() => ExtraTools.validatedBackup(backup, 'user1'), throwsFormatException);
   });
+  test('rejects malformed queued settings before backup restore', () {
+    Map<String, dynamic> backupWith(Map<String, dynamic> operation) => {
+      'format': 'ot-diary-backup-v1',
+      'uid': 'user1',
+      'ot': <String, dynamic>{},
+      'pendingOperations': [operation],
+    };
+
+    expect(
+      () => ExtraTools.validatedBackup(
+        backupWith({
+          'path': 'users/user1/settings/monthlyTargets/2026_11',
+          'operation': 'update',
+          'value': 120,
+        }),
+        'user1',
+      ),
+      throwsFormatException,
+    );
+    expect(
+      () => ExtraTools.validatedBackup(
+        backupWith({
+          'path': 'users/user1/settings/monthlyTargets/2026_11',
+          'operation': 'set',
+          'value': double.nan,
+        }),
+        'user1',
+      ),
+      throwsFormatException,
+    );
+    expect(
+      () => ExtraTools.validatedBackup(
+        backupWith({
+          'path': 'users/user1/settings/holidays/2026_11/2026_12_25',
+          'operation': 'set',
+          'value': true,
+        }),
+        'user1',
+      ),
+      throwsFormatException,
+    );
+  });
+
   test('CSV covers the entire month and calculates estimated OT', () {
     final csv = ExtraTools.csv(2026, 11, {1: 3.5}, 60);
     expect(csv.startsWith('\uFEFFDate,OT Hours,Estimated OT BDT'), isTrue);

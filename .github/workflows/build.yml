@@ -65,6 +65,20 @@ jobs:
               raise SystemExit("Maven Central repository configuration is missing.")
           PY
 
+      - name: Reclaim runner disk space before Android SDK installation
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Disk space before cleanup:"
+          df -h /
+          # Remove image-preinstalled SDKs/toolchains not used by this workflow.
+          # The workflow installs its pinned NDK, CMake and emulator image below.
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost
+          sudo rm -rf "$ANDROID_HOME/ndk" "$ANDROID_HOME/cmake" "$ANDROID_HOME/system-images"
+          mkdir -p "$ANDROID_HOME/ndk" "$ANDROID_HOME/cmake" "$ANDROID_HOME/system-images"
+          echo "Disk space after cleanup:"
+          df -h /
+
       - name: Install Android SDK and NDK
         uses: android-actions/setup-android@v3
         with:
@@ -73,6 +87,27 @@ jobs:
       - name: Install required SDK packages
         run: sdkmanager --install "platform-tools" "platforms;android-36" "ndk;28.2.13676358"
 
+      # Pre-install the Android 11 image with bounded retries. The emulator
+      # action installs this package itself; a truncated Google SDK ZIP can
+      # otherwise fail before the emulator starts. A complete package here
+      # lets the action reuse it rather than downloading the same image again.
+      - name: Preinstall Android 11 emulator image with retry
+        shell: bash
+        run: |
+          set -euo pipefail
+          image_dir="$ANDROID_HOME/system-images/android-30/google_apis/x86_64"
+          for attempt in 1 2 3; do
+            if sdkmanager --install "system-images;android-30;google_apis;x86_64" --channel=0 && test -s "$image_dir/source.properties"; then
+              echo "Android 11 Google APIs x86_64 image installed and verified."
+              exit 0
+            fi
+            echo "Android 11 system image install attempt $attempt failed; clearing partial package before retry."
+            rm -rf "$image_dir"
+            if [[ "$attempt" -lt 3 ]]; then sleep $((attempt * 15)); fi
+          done
+          echo "::error::Android 11 system image could not be installed after 3 attempts."
+          exit 1
+
       - name: Verify existing project identity and version
         shell: bash
         run: |
@@ -80,20 +115,13 @@ jobs:
           test -f android/settings.gradle
           test -f android/app/build.gradle
           grep -F 'applicationId "com.otdiary.app"' android/app/build.gradle
-          grep -F 'versionName "2.2.3.1"' android/app/build.gradle
-          grep -F 'versionCode 7' android/app/build.gradle
-          grep -F 'version: 2.2.3+7' pubspec.yaml
+          grep -F 'versionName "2.2.4"' android/app/build.gradle
+          grep -F 'versionCode 8' android/app/build.gradle
+          grep -F 'version: 2.2.4+8' pubspec.yaml
+          grep -F 'targetSdkVersion 36' android/app/build.gradle
 
-      - name: Get dependencies
-        run: flutter pub get
-
-      - name: Upload resolved Flutter dependency lockfile
-        uses: actions/upload-artifact@v4
-        with:
-          name: OT-Diary-2.2.3-pubspec-lock
-          path: pubspec.lock
-          if-no-files-found: error
-          retention-days: 14
+      - name: Get dependencies from committed lockfile
+        run: flutter pub get --enforce-lockfile
 
       - name: Generate launcher icons
         run: dart run flutter_launcher_icons
@@ -113,13 +141,8 @@ jobs:
       - name: Test coverage
         run: flutter test --coverage
 
-      - name: Upload Flutter coverage report
-        uses: actions/upload-artifact@v4
-        with:
-          name: OT-Diary-2.2.3-coverage
-          path: coverage/lcov.info
-          if-no-files-found: error
-          retention-days: 14
+      - name: Enforce coverage floor and critical utility coverage
+        run: python3 tool/check_coverage.py coverage/lcov.info --minimum-total 20
 
       - name: Verify Android embedding
         shell: bash
@@ -139,16 +162,28 @@ jobs:
               raise SystemExit("Android v1 embedding detected.")
           PY
 
-      - name: Build debug APK
-        run: flutter build apk --debug
-
-      - name: Upload debug APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: OT-Diary-2.2.3-debug-apk
-          path: build/app/outputs/flutter-apk/app-debug.apk
-          if-no-files-found: error
-          retention-days: 14
+      - name: Build debug APK (retry transient Gradle plugin resolution)
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/ot-diary-debug-apk-build.log"
+          for attempt in 1 2 3; do
+            echo "Debug APK build attempt $attempt/3"
+            if flutter build apk --debug 2>&1 | tee "$log"; then
+              test -s build/app/outputs/flutter-apk/app-debug.apk
+              exit 0
+            fi
+            if grep -Eq "org\\.gradle\\.kotlin\\.kotlin-dsl(:org\\.gradle\\.kotlin\\.kotlin-dsl\\.gradle\\.plugin)?|Plugin \\[id: 'org\\.gradle\\.kotlin\\.kotlin-dsl'" "$log"; then
+              if [[ "$attempt" -lt 3 ]]; then
+                echo "::warning::Gradle Kotlin DSL plugin resolution failed; retrying after a short delay."
+                sleep $((attempt * 20))
+                continue
+              fi
+            fi
+            echo "::error::Debug APK build failed for a non-retryable error or after 3 plugin-resolution attempts."
+            exit 1
+          done
+          exit 1
 
       - name: Configure private release signing (optional)
         id: signing
@@ -177,8 +212,19 @@ jobs:
           } >> "$GITHUB_ENV"
           echo "status=configured" >> "$GITHUB_OUTPUT"
 
-      - name: Build release-mode APK (unsigned when signing is unavailable)
-        run: flutter build apk --release
+      - name: Build ABI-specific release APKs
+        run: flutter build apk --release --split-per-abi
+
+      - name: Report APK sizes and ABI outputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -lh build/app/outputs/flutter-apk/app-*-release.apk
+          for apk in build/app/outputs/flutter-apk/app-*-release.apk; do
+            test -s "$apk"
+            printf '%s: ' "$(basename "$apk")"
+            du -h "$apk" | cut -f1
+          done
 
       - name: Verify production signing certificate
         id: verify_signing
@@ -188,25 +234,73 @@ jobs:
           set -euo pipefail
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           test -n "$APKSIGNER"
-          "$APKSIGNER" verify --verbose --print-certs build/app/outputs/flutter-apk/app-release.apk | tee "$RUNNER_TEMP/apk-cert.txt"
-          actual="$(grep -i 'certificate SHA-256 digest:' "$RUNNER_TEMP/apk-cert.txt" | head -n 1 | sed 's/.*: *//' | tr -d ':' | tr '[:lower:]' '[:upper:]')"
           expected="$(printf '%s' "$OT_DIARY_RELEASE_CERT_SHA256" | tr -d ':' | tr '[:lower:]' '[:upper:]')"
-          test -n "$actual"
-          if [[ "$actual" != "$expected" ]]; then
-            echo "::error::Release certificate fingerprint does not match the configured expected SHA-256."
+          for apk in build/app/outputs/flutter-apk/app-*-release.apk; do
+            test -s "$apk"
+            cert_log="$RUNNER_TEMP/$(basename "$apk").cert.txt"
+            "$APKSIGNER" verify --verbose --print-certs "$apk" | tee "$cert_log"
+            actual="$(grep -i 'certificate SHA-256 digest:' "$cert_log" | head -n 1 | sed 's/.*: *//' | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+            test -n "$actual"
+            if [[ "$actual" != "$expected" ]]; then
+              echo "::error::Release certificate fingerprint mismatch for $(basename "$apk")."
+              exit 1
+            fi
+          done
+          echo "status=verified" >> "$GITHUB_OUTPUT"
+
+      # GitHub-hosted Ubuntu runners expose KVM. Enable its udev rule and
+      # fail with a clear infrastructure diagnostic instead of silently
+      # booting Android 11 under slow TCG software emulation.
+      - name: Enable KVM hardware acceleration for Android 11 emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          if [[ ! -e /dev/kvm ]]; then
+            echo "::error::KVM is unavailable on this runner; Android 11 emulator cannot use hardware acceleration."
             exit 1
           fi
-          echo "status=verified" >> "$GITHUB_OUTPUT"
+          sudo chmod 666 /dev/kvm
+          ls -l /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+
+      - name: Android 11 install and launch test
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          RELEASE_SIGNING_STATUS: ${{ steps.signing.outputs.status }}
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          cores: 2
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics -memory 2048
+          disable-animations: true
+          script: bash tool/android11_install_launch_test.sh
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: OT-Diary-2.2.4-debug-apk
+          path: build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Upload release-mode test APK
         uses: actions/upload-artifact@v4
         with:
-          name: OT-Diary-2.2.3-release-mode-${{ steps.signing.outputs.status }}
-          path: build/app/outputs/flutter-apk/app-release.apk
+          name: OT-Diary-2.2.4-release-mode-${{ steps.signing.outputs.status }}
+          path: build/app/outputs/flutter-apk/app-*-release.apk
           if-no-files-found: error
           retention-days: 14
 
+      # Pull requests validate the build and retain an explicitly unsigned
+      # test artifact. Production signing remains a hard gate for branch
+      # releases and manual release runs; it is never silently bypassed.
       - name: Production release gate
+        if: github.event_name != 'pull_request'
         shell: bash
         run: |
           set -euo pipefail
