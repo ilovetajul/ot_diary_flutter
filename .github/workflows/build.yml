@@ -280,7 +280,7 @@ jobs:
           disable-animations: true
           script: |
             set -euo pipefail
-            if [[ "$RELEASE_SIGNING_STATUS" == "configured" ]]; then
+            if [ "$RELEASE_SIGNING_STATUS" = "configured" ]; then
               APK="build/app/outputs/flutter-apk/app-x86_64-release.apk"
               test -s "$APK"
               APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
