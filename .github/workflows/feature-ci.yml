@@ -324,14 +324,16 @@ jobs:
       - name: Run DatabaseService tests on Android against Firebase emulators
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          # Public GitHub-hosted Linux runners provide KVM; use hardware
-          # acceleration instead of the unstable TCG fallback observed in CI.
-          api-level: 35
+          # Match the API 30 Google APIs image that passed the Safe APK
+          # install/launch job. API 35 repeatedly lost its ADB transport
+          # during Flutter VM-service startup on this runner.
+          # Keep KVM enabled and provide 4 GiB guest RAM for Firebase + Flutter.
+          api-level: 30
           target: google_apis
           arch: x86_64
           cores: 2
           emulator-boot-timeout: 900
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics -memory 2048
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics -memory 4096
           disable-animations: true
           script: |
             set -euo pipefail
