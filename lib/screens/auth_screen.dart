@@ -21,6 +21,7 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
   final _loginEmail = TextEditingController();
   final _loginPass = TextEditingController();
   bool _loginPassVisible = false;
+  bool _recoveringExistingAccount = false;
 
   final _regName = TextEditingController();
   final _regId = TextEditingController();
@@ -93,17 +94,73 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
       if (!mounted) return;
 
       if (profile != null) {
+        _recoveringExistingAccount = false;
         Navigator.pushReplacement(
           context,
           MaterialPageRoute(builder: (_) => HomeScreen(profile: profile!)),
         );
       } else {
-        setState(() => _err = 'প্রোফাইল পাওয়া যায়নি');
+        setState(() {
+          _recoveringExistingAccount = true;
+          _regEmail.text = FirebaseAuth.instance.currentUser?.email ?? _loginEmail.text.trim();
+          _err = 'অ্যাকাউন্টে লগইন হয়েছে, কিন্তু প্রোফাইলের তথ্য পাওয়া যায়নি। নিচের প্রোফাইল উদ্ধার ট্যাবে তথ্য পূরণ করে একই অ্যাকাউন্টে সংরক্ষণ করুন।';
+        });
+        _tab.animateTo(1);
       }
     } on FirebaseAuthException {
       if (mounted) setState(() => _err = 'ইমেইল বা পাসওয়ার্ড ভুল');
     } catch (error) {
       if (mounted) setState(() => _err = 'প্রোফাইল লোড/পুনরুদ্ধার করা যায়নি। ইন্টারনেট পরীক্ষা করে আবার চেষ্টা করুন।');
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+
+  Future<void> _recoverExistingProfile() async {
+    if (_loading) return;
+    final user = FirebaseAuth.instance.currentUser;
+    final email = user?.email?.trim() ?? '';
+    if (user == null || user.uid.isEmpty || email.isEmpty) {
+      setState(() => _err = 'অ্যাকাউন্টের সেশন পাওয়া যায়নি। আবার লগইন করুন।');
+      return;
+    }
+    if (!ProfileInputValidator.isValidName(_regName.text) ||
+        !ProfileInputValidator.isValidId(_regId.text)) {
+      setState(() => _err = 'নাম ও আইডি নম্বর সঠিকভাবে পূরণ করুন।');
+      return;
+    }
+    final basic = ProfileInputValidator.parseNonNegativeFinite(
+      _regBasic.text, max: ProfileInputValidator.maxBasicSalary);
+    final allowance = ProfileInputValidator.parseNonNegativeFinite(
+      _regAllow.text, max: ProfileInputValidator.maxAllowance);
+    final rate = ProfileInputValidator.parseNonNegativeFinite(
+      _regRate.text, max: ProfileInputValidator.maxOtRate);
+    if (basic == null || allowance == null || rate == null) {
+      setState(() => _err = 'মূল বেতন, ভাতা ও OT Rate-এর সঠিক সংখ্যা দিন।');
+      return;
+    }
+    final profile = UserProfile(
+      name: _regName.text.trim(),
+      idNo: _regId.text.trim(),
+      basic: basic,
+      allowance: allowance,
+      rate: rate,
+      email: email,
+    );
+    setState(() { _loading = true; _err = ''; });
+    try {
+      // Rebuild only this signed-in UID's missing profile. Existing OT records
+      // are not deleted or replaced.
+      await DatabaseService.saveProfile(profile);
+      if (!mounted || FirebaseAuth.instance.currentUser?.uid != user.uid) return;
+      setState(() => _recoveringExistingAccount = false);
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (_) => HomeScreen(profile: profile)),
+      );
+    } catch (_) {
+      if (mounted) setState(() => _err = 'প্রোফাইল সংরক্ষণ করা যায়নি। ইন্টারনেট পরীক্ষা করে আবার চেষ্টা করুন।');
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -311,7 +368,7 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
                         dividerColor: Colors.transparent,
                         tabs: const [
                           Tab(text: 'লগইন'),
-                          Tab(text: 'নতুন অ্যাকাউন্ট'),
+                          Tab(text: _recoveringExistingAccount ? 'প্রোফাইল উদ্ধার' : 'নতুন অ্যাকাউন্ট'),
                         ],
                       ),
                     ),
@@ -395,16 +452,22 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
                                   TextInputType.emailAddress,
                                 ),
                                 const SizedBox(height: 10),
-                                _field(
-                                  _regPass,
-                                  '🔒 পাসওয়ার্ড (৬+ অক্ষর)',
-                                  TextInputType.visiblePassword,
-                                  obscure: true,
-                                ),
-                                const SizedBox(height: 16),
+                                if (!_recoveringExistingAccount) ...[
+                                  _field(
+                                    _regPass,
+                                    '🔒 পাসওয়ার্ড (৬+ অক্ষর)',
+                                    TextInputType.visiblePassword,
+                                    obscure: true,
+                                  ),
+                                  const SizedBox(height: 16),
+                                ],
                                 _submitBtn(
-                                  'অ্যাকাউন্ট তৈরি করুন →',
-                                  _register,
+                                  _recoveringExistingAccount
+                                      ? 'প্রোফাইল উদ্ধার করে সেভ করুন →'
+                                      : 'অ্যাকাউন্ট তৈরি করুন →',
+                                  _recoveringExistingAccount
+                                      ? _recoverExistingProfile
+                                      : _register,
                                 ),
                               ],
                             ),
