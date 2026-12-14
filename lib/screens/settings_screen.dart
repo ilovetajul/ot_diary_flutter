@@ -163,146 +163,131 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _editProfile() async {
     final nameController = TextEditingController(text: widget.profile.name);
     final idController = TextEditingController(text: widget.profile.idNo);
-    final basicController =
-        TextEditingController(text: widget.profile.basic.toString());
-    final allowanceController =
-        TextEditingController(text: widget.profile.allowance.toString());
-    final rateController =
-        TextEditingController(text: widget.profile.rate.toString());
+    final basicController = TextEditingController(text: widget.profile.basic.toString());
+    final allowanceController = TextEditingController(text: widget.profile.allowance.toString());
+    final rateController = TextEditingController(text: widget.profile.rate.toString());
+    UserProfile? savedProfile;
 
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: AppColors.card,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
-      ),
-      builder: (sheetContext) {
-        bool saving = false;
-        return StatefulBuilder(
-          builder: (context, setSheetState) {
-            return Padding(
-              padding: EdgeInsets.fromLTRB(
-                20,
-                22,
-                20,
-                MediaQuery.of(context).viewInsets.bottom + 22,
-              ),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Center(
-                      child: Container(
-                        width: 42,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: AppColors.muted,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 18),
-                    const Text(
-                      'প্রোফাইল তথ্য পরিবর্তন',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    _field(nameController, 'আপনার নাম'),
-                    const SizedBox(height: 10),
-                    _field(idController, 'আইডি নম্বর'),
-                    const SizedBox(height: 10),
-                    _field(
-                      basicController,
-                      'মূল বেতন',
-                      numeric: true,
-                    ),
-                    const SizedBox(height: 10),
-                    _field(
-                      allowanceController,
-                      'ভাতা',
-                      numeric: true,
-                    ),
-                    const SizedBox(height: 10),
-                    _field(
-                      rateController,
-                      'প্রতি ঘণ্টার OT Rate',
-                      numeric: true,
-                    ),
-                    const SizedBox(height: 18),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton(
-                        onPressed: saving
-                            ? null
-                            : () async {
-                                final basic = ProfileInputValidator.parseNonNegativeFinite(basicController.text,max: ProfileInputValidator.maxBasicSalary);
-                                final allowance = ProfileInputValidator.parseNonNegativeFinite(allowanceController.text,max: ProfileInputValidator.maxAllowance);
-                                final rate = ProfileInputValidator.parseNonNegativeFinite(rateController.text,max: ProfileInputValidator.maxOtRate);
-                                if (!ProfileInputValidator.isValidName(nameController.text) || !ProfileInputValidator.isValidId(idController.text) || basic == null || allowance == null || rate == null) {
-                                  _showToast(
-                                    'নাম ও বেতনের সঠিক তথ্য দিন।',
-                                    error: true,
-                                  );
-                                  return;
-                                }
-
-                                setSheetState(() => saving = true);
-                                final updated = widget.profile.copyWith(
-                                  name: nameController.text.trim(),
-                                  idNo: idController.text.trim(),
-                                  basic: basic,
-                                  allowance: allowance,
-                                  rate: rate,
-                                );
-
-                                try {
-                                  await DatabaseService.saveProfile(updated);
-                                  if (!mounted) return;
-                                  widget.onProfileUpdated(updated);
-                                  Navigator.pop(sheetContext);
-                                  _showToast(
-                                    'প্রোফাইল ডিভাইসে সেভ হয়েছে; অনলাইনে Sync হবে।',
-                                  );
-                                } catch (error) {
-                                  setSheetState(() => saving = false);
-                                  _showToast(
-                                    'প্রোফাইল সেভ হয়নি: $error',
-                                    error: true,
-                                  );
-                                }
-                              },
-                        style: FilledButton.styleFrom(
-                          backgroundColor: AppColors.accent,
-                          foregroundColor: AppColors.bg,
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                        ),
-                        child: Text(
-                          saving ? 'সেভ হচ্ছে...' : 'পরিবর্তন সেভ করুন',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w800,
+    try {
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: AppColors.card,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+        ),
+        builder: (sheetContext) {
+          bool saving = false;
+          return StatefulBuilder(
+            builder: (sheetContext, setSheetState) {
+              return Padding(
+                padding: EdgeInsets.fromLTRB(
+                  20, 22, 20, MediaQuery.of(sheetContext).viewInsets.bottom + 22,
+                ),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 42, height: 4,
+                          decoration: BoxDecoration(
+                            color: AppColors.muted,
+                            borderRadius: BorderRadius.circular(10),
                           ),
                         ),
                       ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
-    );
+                      const SizedBox(height: 18),
+                      const Text(
+                        'প্রোফাইল তথ্য পরিবর্তন',
+                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                      ),
+                      const SizedBox(height: 16),
+                      _field(nameController, 'আপনার নাম'),
+                      const SizedBox(height: 10),
+                      _field(idController, 'আইডি নম্বর'),
+                      const SizedBox(height: 10),
+                      _field(basicController, 'মূল বেতন', numeric: true),
+                      const SizedBox(height: 10),
+                      _field(allowanceController, 'ভাতা', numeric: true),
+                      const SizedBox(height: 10),
+                      _field(rateController, 'প্রতি ঘণ্টার OT Rate', numeric: true),
+                      const SizedBox(height: 18),
+                      SizedBox(
+                        width: double.infinity,
+                        child: FilledButton(
+                          onPressed: saving ? null : () async {
+                            final basic = ProfileInputValidator.parseNonNegativeFinite(
+                              basicController.text, max: ProfileInputValidator.maxBasicSalary);
+                            final allowance = ProfileInputValidator.parseNonNegativeFinite(
+                              allowanceController.text, max: ProfileInputValidator.maxAllowance);
+                            final rate = ProfileInputValidator.parseNonNegativeFinite(
+                              rateController.text, max: ProfileInputValidator.maxOtRate);
+                            if (!ProfileInputValidator.isValidName(nameController.text) ||
+                                !ProfileInputValidator.isValidId(idController.text) ||
+                                basic == null || allowance == null || rate == null) {
+                              _showToast('নাম ও বেতনের সঠিক তথ্য দিন।', error: true);
+                              return;
+                            }
 
-    nameController.dispose();
-    idController.dispose();
-    basicController.dispose();
-    allowanceController.dispose();
-    rateController.dispose();
+                            setSheetState(() => saving = true);
+                            final updated = widget.profile.copyWith(
+                              name: nameController.text.trim(),
+                              idNo: idController.text.trim(),
+                              basic: basic,
+                              allowance: allowance,
+                              rate: rate,
+                            );
+                            try {
+                              await DatabaseService.saveProfile(updated);
+                              if (!mounted || !sheetContext.mounted) return;
+                              // Close the modal first. Updating the parent IndexedStack
+                              // while its modal route is being deactivated can trip
+                              // Flutter's InheritedElement dependents assertion.
+                              savedProfile = updated;
+                              Navigator.of(sheetContext).pop();
+                            } catch (error) {
+                              if (sheetContext.mounted) {
+                                setSheetState(() => saving = false);
+                                _showToast(
+                                  'প্রোফাইল ডিভাইসে সেভ হয়নি: $error',
+                                  error: true,
+                                );
+                              }
+                            }
+                          },
+                          style: FilledButton.styleFrom(
+                            backgroundColor: AppColors.accent,
+                            foregroundColor: AppColors.bg,
+                            padding: const EdgeInsets.symmetric(vertical: 14),
+                          ),
+                          child: Text(
+                            saving ? 'সেভ হচ্ছে...' : 'পরিবর্তন সেভ করুন',
+                            style: const TextStyle(fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          );
+        },
+      );
+
+      if (savedProfile != null && mounted) {
+        widget.onProfileUpdated(savedProfile!);
+        _showToast('প্রোফাইল ডিভাইসে সেভ হয়েছে; অনলাইনে Sync হবে।');
+      }
+    } finally {
+      nameController.dispose();
+      idController.dispose();
+      basicController.dispose();
+      allowanceController.dispose();
+      rateController.dispose();
+    }
   }
 
   Widget _field(
