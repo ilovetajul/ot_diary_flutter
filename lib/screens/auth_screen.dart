@@ -366,7 +366,7 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
                           fontSize: 14,
                         ),
                         dividerColor: Colors.transparent,
-                        tabs: const [
+                        tabs: [
                           Tab(text: 'লগইন'),
                           Tab(text: _recoveringExistingAccount ? 'প্রোফাইল উদ্ধার' : 'নতুন অ্যাকাউন্ট'),
                         ],
