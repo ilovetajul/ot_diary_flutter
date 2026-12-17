@@ -754,6 +754,11 @@ class ExtraTools {
     bool restoreProfile = true,
   }) async {
     final uid = account;
+    void ensureRestoreAccount() {
+      if (account != uid) {
+        throw StateError('Account changed; restore stopped safely');
+      }
+    }
     final data = validatedBackup(backup, uid);
     if (await DatabaseService.hasPendingChanges()) {
       throw StateError('Existing pending changes must be resolved before restore');
@@ -769,6 +774,7 @@ class ExtraTools {
 
     if (restoreOt) {
       for (final month in data.entries) {
+        ensureRestoreAccount();
         for (final day in month.value.entries) {
           if (account != uid) {
             throw StateError('Account changed; restore stopped safely');
@@ -781,6 +787,7 @@ class ExtraTools {
                 if (current != null) return Transaction.abort();
                 return Transaction.success(day.value);
               }, applyLocally: false);
+              ensureRestoreAccount();
               if (result.committed) {
                 restoredOt++;
               } else {
@@ -799,6 +806,7 @@ class ExtraTools {
             int.parse(day.key),
             day.value,
           );
+          ensureRestoreAccount();
           if (outcome.restored) restoredOt++;
           if (outcome.alreadyPresent) alreadyPresent++;
           if (outcome.queued) queuedForSync++;
@@ -822,6 +830,7 @@ class ExtraTools {
     final targets = backup['targets'];
     if (restoreTargets && targets is Map) {
       for (final entry in targets.entries) {
+        ensureRestoreAccount();
         final month = entry.key.toString();
         final hours = double.tryParse(entry.value.toString());
         if (!validMonth(month) ||
@@ -878,6 +887,7 @@ class ExtraTools {
         final cloud = await DatabaseService.readCloudSettingResult(
           _targetCloudPath(uid, year, monthNumber),
         );
+        ensureRestoreAccount();
         if (!cloud.readable) {
           if (!DatabaseService.isOnline) {
             var hadLocalValue = false;
@@ -979,6 +989,7 @@ class ExtraTools {
       skipped += rawHolidays.length - validDates.length;
 
       for (final item in validDates) {
+        ensureRestoreAccount();
         final parts = item.split('_');
         final path = 'users/' + uid + '/settings/holidays/' +
             parts[0] + '_' + parts[1] + '/' + item;
@@ -1016,6 +1027,7 @@ class ExtraTools {
         }
 
         final cloud = await DatabaseService.readCloudSettingResult(path);
+        ensureRestoreAccount();
         if (!cloud.readable) {
           if (!DatabaseService.isOnline) {
             var addedLocally = false;
@@ -1119,6 +1131,7 @@ class ExtraTools {
       final profile = backup['profile'];
       if (profile is Map) {
         for (final field in ['name', 'idNo', 'basic', 'allowance', 'rate', 'email']) {
+          ensureRestoreAccount();
           if (!profile.containsKey(field)) continue;
           final rawValue = profile[field];
           Object? safeValue;
@@ -1152,6 +1165,7 @@ class ExtraTools {
             field,
             safeValue,
           );
+          ensureRestoreAccount();
           if (outcome.restored) restoredProfileFields++;
           if (outcome.alreadyPresent) alreadyPresent++;
           if (outcome.queued) queuedForSync++;
@@ -1160,7 +1174,9 @@ class ExtraTools {
       }
     }
 
-    if (account != uid) throw StateError('Account changed');
+    ensureRestoreAccount();
+    final pendingSync = await DatabaseService.hasPendingChanges();
+    ensureRestoreAccount();
     return RestoreSummary(
       otRecords: restoredOt,
       targets: restoredTargets,
@@ -1169,7 +1185,7 @@ class ExtraTools {
       alreadyPresent: alreadyPresent,
       queuedForSync: queuedForSync,
       skipped: skipped,
-      pendingSync: await DatabaseService.hasPendingChanges(),
+      pendingSync: pendingSync,
     );
   }
   static String csv(int year, int month, Map<int, double> data, double rate) {
