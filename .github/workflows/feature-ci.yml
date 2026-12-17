@@ -214,6 +214,7 @@ jobs:
 
   database-service-integration:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - name: Checkout integration test source
         uses: actions/checkout@v4
@@ -343,6 +344,7 @@ jobs:
 
       - name: Run DatabaseService tests on Android against Firebase emulators
         uses: reactivecircus/android-emulator-runner@v2
+        timeout-minutes: 35
         with:
           # Match the API 30 Google APIs image that passed the Safe APK
           # install/launch job. API 35 repeatedly lost its ADB transport

@@ -839,10 +839,12 @@ void main() {
     final uidA = createdA.user!.uid;
 
     final ot = <String, dynamic>{};
-    for (var month = 1; month <= 12; month++) {
+    // Keep this regression focused: enough records across multiple months
+    // to exercise the account guard without hundreds of serial emulator writes.
+    for (var month = 1; month <= 2; month++) {
       final monthKey = '2030_${month.toString().padLeft(2, '0')}';
       ot[monthKey] = <String, double>{
-        for (var day = 1; day <= 28; day) day.toString(): 2.5,
+        for (var day = 1; day <= 4; day++) day.toString(): 2.5,
       };
     }
     final backup = <String, dynamic>{
@@ -878,7 +880,7 @@ void main() {
 
     await expectLater(restore, throwsA(anything));
 
-    final markerB = await database.ref('users/$uidB/ot/2030_12/28').get();
+    final markerB = await database.ref('users/$uidB/ot/2030_02/4').get();
     expect(markerB.exists, isFalse);
 
     await DatabaseService.onLogout();
@@ -888,7 +890,7 @@ void main() {
       password: password,
     );
     expect(FirebaseAuth.instance.currentUser!.uid, uidA);
-    final markerA = await database.ref('users/$uidA/ot/2030_12/28').get();
+    final markerA = await database.ref('users/$uidA/ot/2030_02/4').get();
     expect(markerA.exists, isFalse);
   });
 
