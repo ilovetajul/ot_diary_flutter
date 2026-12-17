@@ -159,8 +159,28 @@ jobs:
               raise SystemExit("Android v1 embedding detected.")
           PY
 
-      - name: Build debug APK
-        run: flutter build apk --debug
+      - name: Build debug APK (retry transient Gradle plugin resolution)
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/ot-diary-debug-apk-build.log"
+          for attempt in 1 2 3; do
+            echo "Debug APK build attempt $attempt/3"
+            if flutter build apk --debug 2>&1 | tee "$log"; then
+              test -s build/app/outputs/flutter-apk/app-debug.apk
+              exit 0
+            fi
+            if grep -Eq "org\\.gradle\\.kotlin\\.kotlin-dsl(:org\\.gradle\\.kotlin\\.kotlin-dsl\\.gradle\\.plugin)?|Plugin \\[id: 'org\\.gradle\\.kotlin\\.kotlin-dsl'" "$log"; then
+              if [[ "$attempt" -lt 3 ]]; then
+                echo "::warning::Gradle Kotlin DSL plugin resolution failed; retrying after a short delay."
+                sleep $((attempt * 20))
+                continue
+              fi
+            fi
+            echo "::error::Debug APK build failed for a non-retryable error or after 3 plugin-resolution attempts."
+            exit 1
+          done
+          exit 1
 
       - name: Build ABI-specific release-mode APKs (unsigned CI test artifacts)
         run: flutter build apk --release --split-per-abi
