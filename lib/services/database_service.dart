@@ -616,6 +616,39 @@ class DatabaseService {
     }
   }
 
+  /// Creates a profile for the signed-in UID only when the cloud profile
+  /// path is confirmed missing. A transaction prevents recovery from
+  /// overwriting an existing profile if a read was previously unavailable.
+  static Future<void> recoverMissingProfile(UserProfile profile) async {
+    final userId = _auth.currentUser?.uid;
+    if (userId == null) throw StateError('No authenticated account');
+
+    final cloudProfileMap = profile.toMap()..remove('photoUrl');
+    final result = await _db
+        .ref('users/$userId/profile')
+        .runTransaction((currentData) {
+          if (currentData != null) return Transaction.abort();
+          return Transaction.success(cloudProfileMap);
+        }, applyLocally: false)
+        .timeout(const Duration(seconds: 12));
+
+    if (_auth.currentUser?.uid != userId) {
+      throw StateError('Account changed during profile recovery');
+    }
+    if (!result.committed) {
+      throw StateError('An existing cloud profile was found; recovery was stopped to protect it');
+    }
+
+    final prefs = await SharedPreferences.getInstance();
+    final saved = await prefs.setString(
+      _profileKey(userId),
+      jsonEncode(profile.toMap()),
+    );
+    if (!saved) {
+      throw StateError('Cloud profile was created but local profile cache could not be saved');
+    }
+  }
+
   static Future<UserProfile?> getProfile() async {
     final userId = _auth.currentUser?.uid;
     if (userId == null) return null;
