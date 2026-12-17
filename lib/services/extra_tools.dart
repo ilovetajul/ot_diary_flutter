@@ -755,7 +755,7 @@ class ExtraTools {
   }) async {
     final uid = account;
     void ensureRestoreAccount() {
-      if (account != uid) {
+      if (FirebaseAuth.instance.currentUser?.uid != uid) {
         throw StateError('Account changed; restore stopped safely');
       }
     }
@@ -776,7 +776,7 @@ class ExtraTools {
       for (final month in data.entries) {
         ensureRestoreAccount();
         for (final day in month.value.entries) {
-          if (account != uid) {
+          if (FirebaseAuth.instance.currentUser?.uid != uid) {
             throw StateError('Account changed; restore stopped safely');
           }
           if (DatabaseService.isOnline) {
@@ -815,7 +815,7 @@ class ExtraTools {
 
         // Refresh the complete month cache after online set-if-absent checks.
         // This adopts authoritative cloud values for days that already existed.
-        if (DatabaseService.isOnline && account == uid) {
+        if (DatabaseService.isOnline && FirebaseAuth.instance.currentUser?.uid == uid) {
           final parts = month.key.split('_');
           await DatabaseService.getMonthData(
             int.parse(parts[0]),

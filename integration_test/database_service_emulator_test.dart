@@ -822,9 +822,9 @@ void main() {
     expect(monthA.containsKey(9), isFalse);
   });
 
-  testWidgets(
+  test(
       'stops an in-flight multi-record restore after the active account changes',
-      (tester) async {
+      () async {
     const password = 'RestoreSwitch123!';
     final suffix = DateTime.now().millisecondsSinceEpoch;
     final emailA = 'restore-owner-a-$suffix@example.test';
