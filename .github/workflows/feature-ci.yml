@@ -356,14 +356,6 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Upload ABI-specific release-mode APKs (unsigned test artifacts)
-        uses: actions/upload-artifact@v4
-        with:
-          name: OT-Diary-2.2.4-abi-split-unsigned-test
-          path: build/app/outputs/flutter-apk/app-*-release.apk
-          if-no-files-found: error
-          retention-days: 14
-
       - name: Upload Android integration diagnostics
         if: always()
         continue-on-error: true
