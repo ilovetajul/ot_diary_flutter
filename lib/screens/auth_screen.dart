@@ -152,7 +152,7 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
     try {
       // Rebuild only this signed-in UID's missing profile. Existing OT records
       // are not deleted or replaced.
-      await DatabaseService.saveProfile(profile);
+      await DatabaseService.recoverMissingProfile(profile);
       if (!mounted || FirebaseAuth.instance.currentUser?.uid != user.uid) return;
       setState(() => _recoveringExistingAccount = false);
       Navigator.pushReplacement(
