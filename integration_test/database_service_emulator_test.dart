@@ -822,6 +822,76 @@ void main() {
     expect(monthA.containsKey(9), isFalse);
   });
 
+  testWidgets(
+      'stops an in-flight multi-record restore after the active account changes',
+      (tester) async {
+    const password = 'RestoreSwitch123!';
+    final suffix = DateTime.now().millisecondsSinceEpoch;
+    final emailA = 'restore-owner-a-$suffix@example.test';
+    final emailB = 'restore-owner-b-$suffix@example.test';
+
+    await DatabaseService.onLogout();
+    await FirebaseAuth.instance.signOut();
+    final createdA = await FirebaseAuth.instance.createUserWithEmailAndPassword(
+      email: emailA,
+      password: password,
+    );
+    final uidA = createdA.user!.uid;
+
+    final ot = <String, dynamic>{};
+    for (var month = 1; month <= 12; month++) {
+      final monthKey = '2030_${month.toString().padLeft(2, '0')}';
+      ot[monthKey] = <String, double>{
+        for (var day = 1; day <= 28; day) day.toString(): 2.5,
+      };
+    }
+    final backup = <String, dynamic>{
+      'format': 'ot-diary-backup-v1',
+      'uid': uidA,
+      'complete': false,
+      'status': 'PARTIAL',
+      'profile': <String, dynamic>{},
+      'ot': ot,
+      'targets': <String, dynamic>{},
+      'holidays': <String>[],
+      'pendingOperations': <Map<String, dynamic>>[],
+    };
+
+    // Start a deliberately multi-record restore, then change accounts while
+    // its first cloud transaction is in flight. Later records must not leak
+    // into the newly active account or continue under the previous session.
+    final restore = ExtraTools.restoreMissing(
+      backup,
+      restoreTargets: false,
+      restoreHolidays: false,
+      restoreProfile: false,
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 2));
+    await DatabaseService.onLogout();
+    await FirebaseAuth.instance.signOut();
+    final createdB = await FirebaseAuth.instance.createUserWithEmailAndPassword(
+      email: emailB,
+      password: password,
+    );
+    final uidB = createdB.user!.uid;
+    expect(uidB, isNot(uidA));
+
+    await expectLater(restore, throwsA(anything));
+
+    final markerB = await database.ref('users/$uidB/ot/2030_12/28').get();
+    expect(markerB.exists, isFalse);
+
+    await DatabaseService.onLogout();
+    await FirebaseAuth.instance.signOut();
+    await FirebaseAuth.instance.signInWithEmailAndPassword(
+      email: emailA,
+      password: password,
+    );
+    expect(FirebaseAuth.instance.currentUser!.uid, uidA);
+    final markerA = await database.ref('users/$uidA/ot/2030_12/28').get();
+    expect(markerA.exists, isFalse);
+  });
+
   testWidgets('recovers an unbound email draft after account creation crash',
       (tester) async {
     const password = 'RecoveryPass123!';
