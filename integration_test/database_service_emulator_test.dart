@@ -413,6 +413,11 @@ void main() {
   testWidgets(
       'restores missing backup data and reconciles authoritative cloud values',
       (tester) async {
+    // Each integration test shares one emulator UID. Remove profile data left by
+    // earlier recovery tests so this restore test starts from its own fixture.
+    await database.ref('users/$userId/profile').remove();
+    await preferences.remove('profile_$userId');
+
     final cloudOt = database.ref('users/$userId/ot/2027_01/11');
     final cloudTarget = database
         .ref('users/$userId/settings/monthlyTargets/2027_01');
