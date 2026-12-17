@@ -72,6 +72,60 @@ void main() {
     await FirebaseAuth.instance.signOut();
   });
 
+  testWidgets('recovers a missing profile for the signed-in UID',
+      (tester) async {
+    final profile = UserProfile(
+      name: 'Recovered User',
+      idNo: 'RECOVER-01',
+      basic: 12000,
+      allowance: 1500,
+      rate: 75,
+      email: 'recovered@example.test',
+    );
+
+    await DatabaseService.recoverMissingProfile(profile);
+
+    final cloud = await database.ref('users/$userId/profile').get();
+    expect(cloud.exists, isTrue);
+    expect((cloud.value as Map)['name'], 'Recovered User');
+    expect((cloud.value as Map)['rate'], 75);
+
+    final cachedRaw = preferences.getString('profile_$userId');
+    expect(cachedRaw, isNotNull);
+    expect((jsonDecode(cachedRaw!) as Map)['idNo'], 'RECOVER-01');
+  });
+
+  testWidgets('does not overwrite an existing cloud profile during recovery',
+      (tester) async {
+    final profileRef = database.ref('users/$userId/profile');
+    await profileRef.set({
+      'name': 'Existing Cloud User',
+      'idNo': 'EXISTING-01',
+      'basic': 10000,
+      'allowance': 1000,
+      'rate': 50,
+      'email': 'existing@example.test',
+    });
+
+    final replacement = UserProfile(
+      name: 'Replacement User',
+      idNo: 'REPLACE-01',
+      basic: 20000,
+      allowance: 2000,
+      rate: 100,
+      email: 'replacement@example.test',
+    );
+
+    await expectLater(
+      DatabaseService.recoverMissingProfile(replacement),
+      throwsA(isA<StateError>()),
+    );
+
+    final cloud = await profileRef.get();
+    expect((cloud.value as Map)['name'], 'Existing Cloud User');
+    expect((cloud.value as Map)['rate'], 50);
+  });
+
   testWidgets('saves an OT day locally and synchronizes it to Firebase',
       (tester) async {
     final dayRef = database.ref('users/$userId/ot/2026_12/1');
