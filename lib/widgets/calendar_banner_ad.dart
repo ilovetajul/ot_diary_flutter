@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 
 /// Adaptive Google test banner shown below the Home calendar shortcut.
@@ -21,6 +21,9 @@ class _CalendarBannerAdState extends State<CalendarBannerAd> {
   Future<void> _load() async {
     try {
       final width = MediaQuery.sizeOf(context).width.truncate();
+      // google_mobile_ads 9.3.0 still exposes this API; suppress its deprecation
+      // until the plugin's newer adaptive-size API is validated on Android builds.
+      // ignore: deprecated_member_use
       final size = await AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(width);
       if (!mounted || size == null) { if (mounted) setState(() => _failed = true); return; }
       final ad = BannerAd(
