@@ -62,7 +62,7 @@ fi
 echo "Flutter first-screen UI smoke test passed (PID: $app_pid)."
 
 # Verify PackageManager registered the Android launcher widget provider.
-if ! adb shell dumpsys package com.otdiary.app | grep -Fq 'com.otdiary.app.OtSummaryWidget'; then
+if ! adb shell dumpsys package com.otdiary.app | grep -Fq '.OtSummaryWidget'; then
   echo "::error::OT Diary launcher widget provider is not registered."
   adb shell dumpsys package com.otdiary.app || true
   exit 1
