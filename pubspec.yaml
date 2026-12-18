@@ -37,6 +37,9 @@ dependencies:
   google_fonts: ^6.2.1
   material_ui: ^1.11.1
 
+  # Official Google Mobile Ads plugin; official test units only.
+  google_mobile_ads: ^9.3.0
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
