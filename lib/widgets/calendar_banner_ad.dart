@@ -1,0 +1,56 @@
+import 'package:flutter/material.dart';
+import 'package:google_mobile_ads/google_mobile_ads.dart';
+
+/// Adaptive Google test banner shown below the Home calendar shortcut.
+class CalendarBannerAd extends StatefulWidget {
+  const CalendarBannerAd({super.key});
+  @override
+  State<CalendarBannerAd> createState() => _CalendarBannerAdState();
+}
+class _CalendarBannerAdState extends State<CalendarBannerAd> {
+  static const _testId = 'ca-app-pub-3940256099942544/6300978111';
+  BannerAd? _ad;
+  bool _loaded = false, _failed = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_ad == null && !_failed) _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final width = MediaQuery.sizeOf(context).width.truncate();
+      final size = await AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(width);
+      if (!mounted || size == null) { if (mounted) setState(() => _failed = true); return; }
+      final ad = BannerAd(
+        adUnitId: _testId, request: const AdRequest(), size: size,
+        listener: BannerAdListener(
+          onAdLoaded: (value) { if (!mounted) { value.dispose(); return; } setState(() => _loaded = true); },
+          onAdFailedToLoad: (value, error) {
+            value.dispose();
+            if (mounted) setState(() { _ad = null; _failed = true; _loaded = false; });
+          },
+        ),
+      );
+      _ad = ad;
+      await ad.load();
+    } catch (_) { if (mounted) setState(() => _failed = true); }
+  }
+
+  @override
+  void dispose() { _ad?.dispose(); super.dispose(); }
+
+  @override
+  Widget build(BuildContext context) {
+    final ad = _ad;
+    if (!_loaded || ad == null || _failed) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Center(child: SizedBox(
+        width: ad.size.width.toDouble(), height: ad.size.height.toDouble(),
+        child: AdWidget(ad: ad),
+      )),
+    );
+  }
+}
