@@ -20,13 +20,6 @@ class OtSummaryWidget : AppWidgetProvider() {
         ids.forEach { renderSafely(context, manager, it) }
     }
 
-    override fun onReceive(context: Context, intent: Intent) {
-        super.onReceive(context, intent)
-        if (intent.action == AppWidgetManager.ACTION_APPWIDGET_UPDATE) {
-            refresh(context)
-        }
-    }
-
     companion object {
         private const val PREFS = "ot_diary_widget"
 
