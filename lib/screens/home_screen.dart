@@ -12,6 +12,8 @@ import '../utils/ot_analytics.dart';
 import 'chart_screen.dart';
 import 'extra_tools_screen.dart';
 import '../services/extra_tools.dart';
+import '../services/mobile_ads_service.dart';
+import '../widgets/calendar_banner_ad.dart';
 import 'settings_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -159,6 +161,7 @@ class _HomeScreenState extends State<HomeScreen> {
       }
       if (_saving || _dirtyDays.isNotEmpty) return;
     }
+    MobileAdsService.onNaturalTransition();
     _clearControllers();
     setState(() {
       _currentMonth += direction;
@@ -194,6 +197,7 @@ class _HomeScreenState extends State<HomeScreen> {
       // DatabaseService must durably save both the local value and sync queue
       // before the UI reports a successful save.
       await DatabaseService.saveOTDay(year, month, day, hours);
+      MobileAdsService.recordSuccessfulOtSave();
       if (!mounted) return;
       final snapshot = Map<int, double>.from(_otData);
       await ExtraTools.publishWidget(year, month, snapshot);
@@ -459,7 +463,9 @@ class _HomeScreenState extends State<HomeScreen> {
                   icon: const Icon(Icons.calendar_month),
                   label: const Text('ক্যালেন্ডার • দ্রুত OT • আরও সুবিধা'),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 8),
+                const CalendarBannerAd(),
+                const SizedBox(height: 8),
                 _distributionCard(),
                 const SizedBox(height: 16),
                 _progressCard(),
