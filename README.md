@@ -56,3 +56,6 @@ OT ও Profile প্রথমে local cache-এ সেভ হয় এবং pen
 ## Version
 
 `2.2.4+8`
+
+
+<!-- AdMob test integration dependency resolution is handled by Flutter Pub during CI. -->
