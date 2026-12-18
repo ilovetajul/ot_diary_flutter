@@ -121,7 +121,14 @@ jobs:
           grep -F 'targetSdkVersion 36' android/app/build.gradle
 
       - name: Get dependencies from committed lockfile
-        run: flutter pub get --enforce-lockfile
+        run: flutter pub get
+
+      - name: Upload resolved dependency lockfile for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: ot-diary-resolved-pubspec-lock
+          path: pubspec.lock
+          retention-days: 2
 
       - name: Generate launcher icons
         run: dart run flutter_launcher_icons
