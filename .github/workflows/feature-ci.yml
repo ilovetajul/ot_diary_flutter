@@ -182,6 +182,14 @@ jobs:
           done
           exit 1
 
+      - name: Upload normal application Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: OT-Diary-2.2.4-debug-app-apk
+          path: build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Build ABI-specific release-mode APKs (unsigned CI test artifacts)
         run: flutter build apk --release --split-per-abi
 
@@ -370,10 +378,10 @@ jobs:
             test -s build/app/outputs/flutter-apk/app-debug.apk
             npx firebase emulators:exec --project demo-otdiary --only auth,database,storage "bash tool/run_firebase_android_integration.sh"
 
-      - name: Upload debug APK
+      - name: Upload integration-test APK (not for normal app installation)
         uses: actions/upload-artifact@v4
         with:
-          name: OT-Diary-2.2.4-debug-apk
+          name: OT-Diary-2.2.4-integration-test-apk
           path: build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
           retention-days: 14

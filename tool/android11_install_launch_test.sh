@@ -48,4 +48,16 @@ if adb logcat -d -t 2500 | grep -E 'FATAL EXCEPTION|Process: com\.otdiary\.app';
   echo "::error::OT Diary crashed during Android 11 launch test."
   exit 1
 fi
+
+# Verify Flutter rendered a real app screen, not merely that Android kept
+# MainActivity alive behind the black launch window.
+adb shell uiautomator dump /sdcard/otdiary-window.xml >/dev/null
+ui_dump="$(adb shell cat /sdcard/otdiary-window.xml | tr -d '\r')"
+if ! grep -Eq 'OT DIARY|লগইন|Login' <<<"$ui_dump"; then
+  echo "::error::OT Diary did not expose expected Flutter UI text after launch."
+  echo "$ui_dump"
+  adb logcat -d -t 2500 || true
+  exit 1
+fi
+echo "Flutter first-screen UI smoke test passed (PID: $app_pid)."
 echo "Android 11 install and launch test passed (PID: $app_pid)."
