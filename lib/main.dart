@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -8,9 +9,13 @@ import 'screens/splash_screen.dart';
 import 'services/database_service.dart';
 import 'services/extra_tools.dart';
 import 'services/notification_service.dart';
+import 'services/mobile_ads_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Ads initialize independently; ad failures must not delay app startup.
+  unawaited(MobileAdsService.initialize());
+
   await AppColors.initialize();
 
   await Firebase.initializeApp(
