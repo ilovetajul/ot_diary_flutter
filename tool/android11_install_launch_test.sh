@@ -60,4 +60,12 @@ if ! grep -Eq 'OT DIARY|লগইন|Login' <<<"$ui_dump"; then
   exit 1
 fi
 echo "Flutter first-screen UI smoke test passed (PID: $app_pid)."
+
+# Verify PackageManager registered the Android launcher widget provider.
+if ! adb shell dumpsys package com.otdiary.app | grep -Fq 'com.otdiary.app.OtSummaryWidget'; then
+  echo "::error::OT Diary launcher widget provider is not registered."
+  adb shell dumpsys package com.otdiary.app || true
+  exit 1
+fi
+echo "OT Diary launcher widget provider registration test passed."
 echo "Android 11 install and launch test passed (PID: $app_pid)."

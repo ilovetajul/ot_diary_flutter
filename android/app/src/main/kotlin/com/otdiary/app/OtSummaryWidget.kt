@@ -20,6 +20,15 @@ class OtSummaryWidget : AppWidgetProvider() {
         ids.forEach { renderSafely(context, manager, it) }
     }
 
+    override fun onReceive(context: Context, intent: Intent) {
+        super.onReceive(context, intent)
+        // Re-render already placed widgets after an app update so launchers
+        // do not keep a stale RemoteViews layout from the previous version.
+        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+            refresh(context)
+        }
+    }
+
     companion object {
         private const val PREFS = "ot_diary_widget"
 
