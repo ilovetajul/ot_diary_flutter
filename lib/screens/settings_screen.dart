@@ -167,6 +167,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final allowanceController = TextEditingController(text: widget.profile.allowance.toString());
     final rateController = TextEditingController(text: widget.profile.rate.toString());
     UserProfile? savedProfile;
+    ModalRoute<dynamic>? profileSheetRoute;
 
     try {
       await showModalBottomSheet<void>(
@@ -177,6 +178,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
           borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
         ),
         builder: (sheetContext) {
+          // Keep the route so the parent profile update waits until the
+          // bottom-sheet reverse transition and overlay teardown are complete.
+          profileSheetRoute = ModalRoute.of(sheetContext);
           bool saving = false;
           return StatefulBuilder(
             builder: (sheetContext, setSheetState) {
@@ -276,6 +280,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
           );
         },
       );
+
+      // showModalBottomSheet's returned Future can complete before the route's
+      // reverse animation has fully removed its inherited dependents. Updating
+      // HomeScreen/IndexedStack during that window can trigger
+      // InheritedElement.debugDeactivated (_dependents.isEmpty).
+      await profileSheetRoute?.completed;
 
       if (savedProfile != null && mounted) {
         widget.onProfileUpdated(savedProfile!);
