@@ -42,6 +42,15 @@ flutter build apk --release
 
 GitHub Actions `main`, `master`, এবং `fix/**` branch-এ APK build করে Artifact হিসেবে সংরক্ষণ করে। Workflow বিদ্যমান Android project মুছে বা নতুন করে তৈরি করে না; শুধু অনুপস্থিত Gradle wrapper files temporary Flutter template থেকে পূরণ করে এবং launcher icon generate করে।
 
+## AdMob test integration
+
+- Google Mobile Ads is initialized independently so ad availability cannot block app startup.
+- The calendar uses Google's official adaptive banner test unit; the interstitial uses Google's official test unit only.
+- The banner is placed below the calendar shortcut and remains hidden when loading fails.
+- Interstitials are considered only at month navigation after at least 8 successful OT saves; never during typing or saving.
+- No production ad unit IDs, personalized advertising, or live monetization are configured in this repository.
+- Before any store release, the app owner must complete the applicable privacy, age-rating, consent, and platform-policy review. Production signing must use the original app-signing key; do not generate a replacement key for an existing Play Store app.
+
 ## Android compatibility
 
 - Compile SDK: Android 16 (API 36)
