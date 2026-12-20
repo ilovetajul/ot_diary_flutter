@@ -354,6 +354,14 @@ jobs:
           ls -l /dev/kvm
           test -r /dev/kvm && test -w /dev/kvm
 
+      - name: Upload release-mode test APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: OT-Diary-2.2.4-release-mode-test-signed
+          path: build/app/outputs/flutter-apk/app-*-release.apk
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Android 11 install and launch test
         uses: reactivecircus/android-emulator-runner@v2
         env:
@@ -373,14 +381,6 @@ jobs:
         with:
           name: OT-Diary-2.2.4-debug-app-apk
           path: build/app/outputs/flutter-apk/app-debug.apk
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: Upload release-mode test APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: OT-Diary-2.2.4-release-mode-test-signed
-          path: build/app/outputs/flutter-apk/app-*-release.apk
           if-no-files-found: error
           retention-days: 14
 
