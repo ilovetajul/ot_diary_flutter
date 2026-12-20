@@ -262,6 +262,39 @@ jobs:
           done
           echo "status=verified" >> "$GITHUB_OUTPUT"
 
+      # Production AAB generation is gated on verification of the original
+      # release certificate. No unsigned or debug-signed bundle is uploaded.
+      - name: Build signed Android App Bundle
+        if: steps.verify_signing.outputs.status == 'verified'
+        run: flutter build appbundle --release
+
+      - name: Verify signed Android App Bundle
+        if: steps.verify_signing.outputs.status == 'verified'
+        shell: bash
+        run: |
+          set -euo pipefail
+          aab="build/app/outputs/bundle/release/app-release.aab"
+          test -s "$aab"
+          jarsigner -verify -verbose -certs "$aab" >/dev/null
+          cert_log="$RUNNER_TEMP/ot-diary-aab-certificate.txt"
+          keytool -printcert -jarfile "$aab" | tee "$cert_log"
+          expected="$(printf '%s' "$OT_DIARY_RELEASE_CERT_SHA256" | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+          actual="$(grep -i 'SHA256:' "$cert_log" | head -n 1 | sed 's/.*SHA256: *//' | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+          test -n "$actual"
+          if [[ "$actual" != "$expected" ]]; then
+            echo "::error::Android App Bundle signing certificate does not match the original release certificate."
+            exit 1
+          fi
+
+      - name: Upload signed Android App Bundle
+        if: steps.verify_signing.outputs.status == 'verified'
+        uses: actions/upload-artifact@v4
+        with:
+          name: OT-Diary-2.2.4-signed-aab
+          path: build/app/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+          retention-days: 14
+
       # GitHub-hosted Ubuntu runners expose KVM. Enable its udev rule and
       # fail with a clear infrastructure diagnostic instead of silently
       # booting Android 11 under slow TCG software emulation.
@@ -331,7 +364,7 @@ jobs:
               echo "### Production signing"
               echo "- Status: BLOCKED"
               echo "- Test APK build and Android 11 install/launch checks are independent of signing and may pass."
-              echo "- Production release/AAB publishing remains blocked until the original keystore and matching certificate are securely configured."
+              echo "- Signed AAB generation and production publishing remain blocked until the original keystore and matching certificate are securely configured."
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
