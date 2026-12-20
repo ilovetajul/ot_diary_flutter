@@ -226,8 +226,47 @@ jobs:
           } >> "$GITHUB_ENV"
           echo "status=configured" >> "$GITHUB_OUTPUT"
 
+      # When production signing secrets are absent, create a disposable
+      # CI-only certificate so users can install and test the release-mode APK.
+      # This certificate is NOT the permanent Play Store signing identity.
+      - name: Configure temporary CI-only test signing
+        if: steps.signing.outputs.status != 'configured'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test_keystore="$RUNNER_TEMP/ot-diary-ci-test.jks"
+          store_password="$(openssl rand -hex 24)"
+          key_password="$(openssl rand -hex 24)"
+          keytool -genkeypair -noprompt \
+            -keystore "$test_keystore" \
+            -storepass "$store_password" \
+            -keypass "$key_password" \
+            -alias ot-diary-ci-test \
+            -keyalg RSA -keysize 2048 -validity 30 \
+            -dname "CN=OT Diary CI Test, OU=Temporary, O=OT Diary, C=BD"
+          chmod 600 "$test_keystore"
+          {
+            echo "OT_DIARY_RELEASE_KEYSTORE_PATH=$test_keystore"
+            echo "OT_DIARY_RELEASE_KEYSTORE_PASSWORD=$store_password"
+            echo "OT_DIARY_RELEASE_KEY_ALIAS=ot-diary-ci-test"
+            echo "OT_DIARY_RELEASE_KEY_PASSWORD=$key_password"
+          } >> "$GITHUB_ENV"
+          echo "Temporary test-only signing key generated for this CI run."
+
       - name: Build ABI-specific release APKs
         run: flutter build apk --release --split-per-abi
+
+      - name: Verify installable release-mode test APK signatures
+        shell: bash
+        run: |
+          set -euo pipefail
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -n "$APKSIGNER"
+          for apk in build/app/outputs/flutter-apk/app-*-release.apk; do
+            test -s "$apk"
+            "$APKSIGNER" verify --verbose "$apk"
+            "$APKSIGNER" verify --print-certs "$apk" | grep -q 'certificate SHA-256 digest:'
+          done
 
       - name: Report APK sizes and ABI outputs
         shell: bash
@@ -338,7 +377,7 @@ jobs:
       - name: Upload release-mode test APK
         uses: actions/upload-artifact@v4
         with:
-          name: OT-Diary-2.2.4-release-mode-${{ steps.signing.outputs.status }}
+          name: OT-Diary-2.2.4-release-mode-test-signed
           path: build/app/outputs/flutter-apk/app-*-release.apk
           if-no-files-found: error
           retention-days: 14
