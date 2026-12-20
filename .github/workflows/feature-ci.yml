@@ -61,7 +61,7 @@ jobs:
           path = pathlib.Path(sys.argv[1])
           content = path.read_text(encoding="utf-8")
           # Explicit Plugin Portal Maven endpoint for Flutter's included build.
-          match = re.search(r"pluginManagement\\s*\\{\\s*repositories\\s*\\{", content)
+          match = re.search(r"pluginManagement\s*\{\s*repositories\s*\{", content)
           if not match:
               block = """pluginManagement {
               repositories {
@@ -76,7 +76,7 @@ jobs:
               content = block + content
           elif "https://plugins.gradle.org/m2/" not in content:
               insert_at = match.end()
-              content = content[:insert_at] + '\\n        maven { url = uri("https://plugins.gradle.org/m2/") }' + content[insert_at:]
+              content = content[:insert_at] + '\n        maven { url = uri("https://plugins.gradle.org/m2/") }' + content[insert_at:]
           path.write_text(content, encoding="utf-8")
           updated = path.read_text(encoding="utf-8")
           if "pluginManagement {" not in updated or "mavenCentral()" not in updated or "https://plugins.gradle.org/m2/" not in updated:
