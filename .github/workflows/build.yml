@@ -235,21 +235,23 @@ jobs:
         run: |
           set -euo pipefail
           test_keystore="$RUNNER_TEMP/ot-diary-ci-test.jks"
-          store_password="$(openssl rand -hex 24)"
-          key_password="$(openssl rand -hex 24)"
+          signing_password="$(openssl rand -hex 24)"
+          # Use an explicit JKS keystore and one password for both store and key.
+          # This avoids PKCS12/key-password interoperability failures in AGP.
           keytool -genkeypair -noprompt \
+            -storetype JKS \
             -keystore "$test_keystore" \
-            -storepass "$store_password" \
-            -keypass "$key_password" \
+            -storepass "$signing_password" \
+            -keypass "$signing_password" \
             -alias ot-diary-ci-test \
             -keyalg RSA -keysize 2048 -validity 30 \
             -dname "CN=OT Diary CI Test, OU=Temporary, O=OT Diary, C=BD"
           chmod 600 "$test_keystore"
           {
             echo "OT_DIARY_RELEASE_KEYSTORE_PATH=$test_keystore"
-            echo "OT_DIARY_RELEASE_KEYSTORE_PASSWORD=$store_password"
+            echo "OT_DIARY_RELEASE_KEYSTORE_PASSWORD=$signing_password"
             echo "OT_DIARY_RELEASE_KEY_ALIAS=ot-diary-ci-test"
-            echo "OT_DIARY_RELEASE_KEY_PASSWORD=$key_password"
+            echo "OT_DIARY_RELEASE_KEY_PASSWORD=$signing_password"
           } >> "$GITHUB_ENV"
           echo "Temporary test-only signing key generated for this CI run."
 
