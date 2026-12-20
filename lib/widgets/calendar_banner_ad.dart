@@ -33,7 +33,7 @@ class _CalendarBannerAdState extends State<CalendarBannerAd> {
         return;
       }
       final ad = BannerAd(
-        adUnitId: _testId, request: const AdRequest(), size: size,
+        adUnitId: _testId, request: const AdRequest(nonPersonalizedAds: true), size: size,
         listener: BannerAdListener(
           onAdLoaded: (value) {
             _loading = false;
