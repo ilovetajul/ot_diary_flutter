@@ -56,25 +56,31 @@ jobs:
           test -f "$SETTINGS_FILE"
           python3 - "$SETTINGS_FILE" <<'PY'
           import pathlib
+          import re
           import sys
-
           path = pathlib.Path(sys.argv[1])
           content = path.read_text(encoding="utf-8")
-          if "pluginManagement {" not in content:
+          # Explicit Plugin Portal Maven endpoint for Flutter's included build.
+          match = re.search(r"pluginManagement\\s*\\{\\s*repositories\\s*\\{", content)
+          if not match:
               block = """pluginManagement {
               repositories {
+                  maven { url = uri("https://plugins.gradle.org/m2/") }
+                  gradlePluginPortal()
                   mavenCentral()
                   google()
-                  gradlePluginPortal()
               }
           }
 
           """
               content = block + content
-              path.write_text(content, encoding="utf-8")
+          elif "https://plugins.gradle.org/m2/" not in content:
+              insert_at = match.end()
+              content = content[:insert_at] + '\\n        maven { url = uri("https://plugins.gradle.org/m2/") }' + content[insert_at:]
+          path.write_text(content, encoding="utf-8")
           updated = path.read_text(encoding="utf-8")
-          if "pluginManagement {" not in updated or "mavenCentral()" not in updated:
-              raise SystemExit("Maven Central repository configuration is missing.")
+          if "pluginManagement {" not in updated or "mavenCentral()" not in updated or "https://plugins.gradle.org/m2/" not in updated:
+              raise SystemExit("Flutter Gradle plugin repositories are not fully configured.")
           PY
 
       - name: Flutter and toolchain diagnostics
