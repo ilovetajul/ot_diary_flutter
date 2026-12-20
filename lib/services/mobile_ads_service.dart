@@ -13,6 +13,10 @@ class MobileAdsService {
     if (_started) return;
     _started = true;
     try {
+      // Restrict test inventory to general-audience content and avoid behavioral personalization.
+      await MobileAds.instance.updateRequestConfiguration(
+        RequestConfiguration(maxAdContentRating: MaxAdContentRating.g),
+      );
       await MobileAds.instance.initialize().timeout(const Duration(seconds: 8));
       _ready = true;
       _load();
@@ -44,7 +48,7 @@ class MobileAdsService {
     _loading = true;
     try {
       InterstitialAd.load(
-        adUnitId: _testId, request: const AdRequest(),
+        adUnitId: _testId, request: const AdRequest(nonPersonalizedAds: true),
         adLoadCallback: InterstitialAdLoadCallback(
           onAdLoaded: (ad) { _loading = false; _ad = ad; },
           onAdFailedToLoad: (error) { _loading = false; debugPrint('Interstitial unavailable: $error'); },
