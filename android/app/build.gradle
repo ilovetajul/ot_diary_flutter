@@ -2,17 +2,33 @@ plugins {
     id "com.android.application"
     id "kotlin-android"
     id "dev.flutter.flutter-gradle-plugin"
-    id "com.google.gms.google-services"
 }
 
+def releaseStoreFile = System.getenv("OT_DIARY_RELEASE_KEYSTORE_PATH")
+def releaseStorePassword = System.getenv("OT_DIARY_RELEASE_KEYSTORE_PASSWORD")
+def releaseKeyAlias = System.getenv("OT_DIARY_RELEASE_KEY_ALIAS")
+def releaseKeyPassword = System.getenv("OT_DIARY_RELEASE_KEY_PASSWORD")
+def releaseSigningReady = [releaseStoreFile, releaseStorePassword, releaseKeyAlias, releaseKeyPassword].every { it != null && !it.trim().isEmpty() }
+
 android {
+    signingConfigs {
+        if (releaseSigningReady) {
+            release {
+                storeFile file(releaseStoreFile)
+                storePassword releaseStorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
+            }
+        }
+    }
     namespace "com.otdiary.app"
-    compileSdk 34
-    ndkVersion "25.1.8937393"
+    compileSdk 36
+    ndkVersion "28.2.13676358"
 
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_1_8
         targetCompatibility JavaVersion.VERSION_1_8
+        coreLibraryDesugaringEnabled true
     }
 
     kotlinOptions {
@@ -20,28 +36,32 @@ android {
     }
 
     defaultConfig {
+        // Keep the existing application ID so current app installs and
+        // Firebase Android configuration remain associated with this app.
         applicationId "com.otdiary.app"
         minSdkVersion 21
-        targetSdkVersion 34
-        versionCode 1
-        versionName "2.0.0"
+        targetSdkVersion 36
+        versionCode 8
+        versionName "2.2.4"
     }
 
     buildTypes {
         release {
-            signingConfig signingConfigs.debug
+            // Never fall back to the debug certificate. Without configured
+            // private signing material, Gradle produces an unsigned test APK.
+            if (releaseSigningReady) {
+                signingConfig signingConfigs.release
+            }
             minifyEnabled false
             shrinkResources false
         }
     }
 }
 
-flutter {
-    source '../..'
+dependencies {
+    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
 }
 
-dependencies {
-    implementation "org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.9.22"
-    implementation platform('com.google.firebase:firebase-bom:33.0.0')
-    implementation 'com.google.firebase:firebase-analytics'
+flutter {
+    source '../..'
 }

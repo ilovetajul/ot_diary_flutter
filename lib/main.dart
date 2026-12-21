@@ -1,54 +1,118 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';
-import 'package:google_fonts/google_fonts.dart';
 
+import 'app_theme.dart';
 import 'firebase_options.dart';
 import 'screens/splash_screen.dart';
+import 'services/database_service.dart';
+import 'services/extra_tools.dart';
 import 'services/notification_service.dart';
+import 'services/mobile_ads_service.dart';
 
-void main() async {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Ads initialize independently; ad failures must not delay app startup.
+  unawaited(MobileAdsService.initialize());
+
+  await AppColors.initialize();
 
   await Firebase.initializeApp(
-      options: DefaultFirebaseOptions.currentPlatform);
+    options: DefaultFirebaseOptions.currentPlatform,
+  );
+
+  // Must run before any Realtime Database reference is used.
+  await DatabaseService.initialize();
+  if (!DatabaseService.isLoggedIn) await ExtraTools.clearWidget();
 
   await NotificationService.init();
   await NotificationService.rescheduleOnBoot();
 
   SystemChrome.setSystemUIOverlayStyle(
-    const SystemUiOverlayStyle(
-      statusBarColor:          Colors.transparent,
-      statusBarIconBrightness: Brightness.light,
+    SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: AppColors.lightMode.value ? Brightness.dark : Brightness.light,
+      systemNavigationBarColor: AppColors.bg,
+      systemNavigationBarIconBrightness: AppColors.lightMode.value ? Brightness.dark : Brightness.light,
     ),
   );
-  SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+  await SystemChrome.setPreferredOrientations(
+    [DeviceOrientation.portraitUp],
+  );
 
   runApp(const OTDiaryApp());
 }
 
 class OTDiaryApp extends StatelessWidget {
   const OTDiaryApp({super.key});
+
   @override
   Widget build(BuildContext context) {
+    return ValueListenableBuilder<bool>(
+      valueListenable: AppColors.lightMode,
+      builder: (context, value, child) => _buildApp(),
+    );
+  }
+
+  Widget _buildApp() {
+    final base = ThemeData(
+      useMaterial3: true,
+      brightness: AppColors.brightness,
+      fontFamily: 'HindSiliguri',
+      scaffoldBackgroundColor: AppColors.bg,
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: AppColors.accent,
+        brightness: AppColors.brightness,
+        surface: AppColors.card,
+      ).copyWith(
+        primary: AppColors.accent,
+        secondary: AppColors.orange,
+        surface: AppColors.card,
+      ),
+    );
+
     return MaterialApp(
       title: 'OT Diary',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        brightness: Brightness.dark,
-        scaffoldBackgroundColor: const Color(0xFF060A14),
-        colorScheme: const ColorScheme.dark(
-          primary:   Color(0xFF00E5C0),
-          secondary: Color(0xFFFF6B35),
-          surface:   Color(0xFF0C1422),
+      theme: base.copyWith(
+        appBarTheme: AppBarTheme(
+          backgroundColor: AppColors.bg,
+          foregroundColor: AppColors.text,
+          elevation: 0,
+          centerTitle: false,
+          surfaceTintColor: Colors.transparent,
         ),
-        textTheme: GoogleFonts.hindSiliguriTextTheme(
-            ThemeData.dark().textTheme),
-        appBarTheme: const AppBarTheme(
-          backgroundColor: Color(0xFF060A14),
-          elevation:       0,
-          centerTitle:     true,
+        cardTheme: CardThemeData(
+          color: AppColors.card,
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(22),
+            side: BorderSide(color: AppColors.border),
+          ),
+        ),
+        inputDecorationTheme: InputDecorationTheme(
+          filled: true,
+          fillColor: AppColors.card2,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 13,
+          ),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14),
+            borderSide: BorderSide(color: AppColors.border),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14),
+            borderSide: BorderSide(color: AppColors.border),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14),
+            borderSide: BorderSide(
+              color: AppColors.accent,
+              width: 1.5,
+            ),
+          ),
         ),
       ),
       home: const SplashScreen(),
