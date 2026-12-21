@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../app_theme.dart';
 import '../services/database_service.dart';
@@ -54,6 +54,7 @@ class _SplashScreenState extends State<SplashScreen>
 
   @override
   Widget build(BuildContext context) {
+    Theme.of(context); // Rebuild when the global palette changes.
     return Scaffold(
       backgroundColor: AppColors.bg,
       body: Center(
@@ -65,13 +66,13 @@ class _SplashScreenState extends State<SplashScreen>
               child: Container(
                 width: 100, height: 100,
                 decoration: BoxDecoration(
-                  gradient: const LinearGradient(
+                  gradient: LinearGradient(
                     colors: [AppColors.accent, Color(0xFF0097A7)],
                     begin: Alignment.topLeft, end: Alignment.bottomRight,
                   ),
                   borderRadius: BorderRadius.circular(32),
                   boxShadow: [BoxShadow(
-                    color: AppColors.accent.withOpacity(0.4),
+                    color: AppColors.accent.withValues(alpha: 0.4),
                     blurRadius: 40, spreadRadius: 5,
                   )],
                 ),
@@ -85,7 +86,7 @@ class _SplashScreenState extends State<SplashScreen>
               opacity: _fade,
               child: Column(children: [
                 ShaderMask(
-                  shaderCallback: (bounds) => const LinearGradient(
+                  shaderCallback: (bounds) => LinearGradient(
                     colors: [AppColors.accent, AppColors.gold],
                   ).createShader(bounds),
                   child: const Text('OT DIARY',
@@ -102,7 +103,7 @@ class _SplashScreenState extends State<SplashScreen>
                   width: 40,
                   child: LinearProgressIndicator(
                     backgroundColor: AppColors.border,
-                    valueColor: const AlwaysStoppedAnimation(AppColors.accent),
+                    valueColor: AlwaysStoppedAnimation(AppColors.accent),
                     borderRadius: BorderRadius.circular(10),
                   ),
                 ),
