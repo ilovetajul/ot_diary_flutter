@@ -88,3 +88,17 @@ Run #168 completed SUCCESS: Analyze PASS; 20 Flutter tests PASS; coverage PASS; 
 - [Coverage report](https://github.com/ilovetajul/ot_diary_flutter/actions/runs/46433897559/artifacts/15386697094)
 
 Safe Build Run #227 failed only at `Production release gate`: missing private keystore or matching certificate verification. Debug and unsigned release-mode artifacts were uploaded; no production-signed APK was created. This evidence is for source commit 84a593fe; later report-only commits have fresh CI pending.
+
+
+## Current release-candidate status — 2026-12-21
+
+- Candidate branch: `release/ot-diary-2.2.4-mainline-cleanup`.
+- Candidate commit before this documentation/workflow update: `22f67a2396600ab6d508a97c86006fd9438f2e31`.
+- PR #7 is OPEN, DRAFT and NOT MERGED; `main` remains unchanged.
+- Production Readiness CI run `50708311469` and Safe APK Build run `50708311466` completed successfully on the candidate commit. Analyze, Flutter tests, Firebase Rules Emulator, database integration, release-mode APK build, and Android 11 install/launch checks passed.
+- CI success does not establish live Firebase Rules deployment, physical-device regression coverage, or production signing.
+- The Safe APK Build currently creates split ABI APKs and uploads them together. A separate ARM64 artifact is being added; it must be verified in a fresh run before a download link is advertised.
+- Production signing and signed AAB remain BLOCKED until the permanent signing identity and matching certificate are securely configured and verified. The disposable CI test key is not a Play Store upload key.
+- Outstanding manual checks: interrupted restore, UID/account isolation, registration recovery, profile-photo missing-file recovery, old-data compatibility and two-device sync.
+
+**Decision: NO-GO for merge/Play Store release at this time.** Keep this PR in Draft until remaining release gates are reviewed and explicitly approved.

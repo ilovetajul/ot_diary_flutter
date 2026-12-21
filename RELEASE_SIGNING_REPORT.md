@@ -81,3 +81,15 @@ See `RELEASE_SIGNING_SETUP.md` for secure signing setup and `PHYSICAL_DEVICE_TES
 **Remaining:** repository owner must configure all five GitHub Actions signing secrets from the separately supplied private values file. Then rerun Safe APK Build and confirm all split APKs pass `apksigner verify` with the expected fingerprint and the Android 11 emulator installs/launches the signed x86_64 split. The owner must then install the matching arm64-v8a APK on the physical Android phone and report the result.
 
 **Compatibility warning:** this is a new signing identity. It supports fresh installation after uninstalling the old app, but cannot update any other installation signed by the previous certificate. Preserve the new keystore and passwords for all future updates.
+
+
+## Current signing gate — 2026-12-21
+
+- App: `com.otdiary.app`, version `2.2.4+8`.
+- Safe APK Build run `50708311466` completed successfully for the test build and Android 11 emulator install/launch check.
+- When permanent signing secrets are absent, the workflow creates a disposable CI-only test keystore. Its signature is temporary and must not be used for Play Store upload or future update signing.
+- No verified permanent Play upload key/certificate was established by the latest candidate CI run. A production-signed AAB was not generated or verified.
+- Keep the permanent keystore and passwords private; never commit them or paste them into chat. Configure the repository secrets securely, then rerun the signing gate and verify the expected certificate SHA-256 before producing a Play Store AAB.
+- Do not install a differently signed APK as an update over an existing installation. Back up app data before any fresh-install test.
+
+**Status: TEST APK CI PASS; PRODUCTION SIGNING / SIGNED AAB BLOCKED.**

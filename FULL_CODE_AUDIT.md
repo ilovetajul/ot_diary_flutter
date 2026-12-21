@@ -139,3 +139,17 @@ Safe Build Run #227 COMPLETED FAILURE ONLY at `Production release gate`:
 Debug and unsigned release-mode artifacts were built/uploaded before this intentional gate. This is not a production-signed APK.
 
 The above evidence is for source commit 84a593fe; report-only commits follow it. Latest documentation head has a fresh CI run pending/in progress.
+
+
+## Current release-candidate audit — 2026-12-21
+
+- Branch/PR: `release/ot-diary-2.2.4-mainline-cleanup`, PR #7 (Draft, open, unmerged).
+- Audited candidate commit: `22f67a2396600ab6d508a97c86006fd9438f2e31`.
+- Application ID `com.otdiary.app`, version `2.2.4+8`, and existing Firebase data paths are retained in the candidate.
+- Production Readiness CI `50708311469` and Safe APK Build `50708311466` both completed successfully. CI covered static analysis, Flutter tests, Firebase Rules Emulator, database integration, APK build and Android 11 emulator install/launch.
+- No confirmed runtime defect was established by this source/CI review. CI is not a substitute for hands-on physical-device testing.
+- Not yet verified on physical devices: interrupted restore, account switching/UID isolation, registration recovery, missing profile-photo recovery, legacy-data compatibility and two-device synchronization.
+- Live Firebase Rules were not deployed or verified against the production Firebase project; no production data was changed.
+- Release artifacts produced with the temporary CI test key are test-only and are not update-compatible with a differently signed installed app.
+
+**Audit disposition: candidate CI green; production readiness remains NO-GO pending manual regression, live-rules review and permanent signing verification.**

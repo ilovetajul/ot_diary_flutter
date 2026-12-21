@@ -2,7 +2,7 @@ name: OT Diary — Safe APK Build
 
 on:
   push:
-    branches: [main, master, 'fix/**']
+    branches: [main, master, 'fix/**', 'release/**']
   pull_request:
     branches: [main, master, 'fix/**']
   workflow_dispatch:
@@ -359,6 +359,14 @@ jobs:
         with:
           name: OT-Diary-2.2.4-release-mode-test-signed
           path: build/app/outputs/flutter-apk/app-*-release.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload ARM64-only release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: OT-Diary-2.2.4-arm64-v8a-release-apk
+          path: build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
           if-no-files-found: error
           retention-days: 14
 
