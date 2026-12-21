@@ -176,25 +176,33 @@ jobs:
               raise SystemExit("Android v1 embedding detected.")
           PY
 
-      - name: Build debug APK (retry transient Gradle plugin resolution)
+      - name: Build debug APK (retry transient Gradle repository failures)
         shell: bash
         run: |
           set -euo pipefail
           log="$RUNNER_TEMP/ot-diary-debug-apk-build.log"
-          for attempt in 1 2 3; do
-            echo "Debug APK build attempt $attempt/3"
+          max_attempts=5
+          for attempt in $(seq 1 "$max_attempts"); do
+            echo "Debug APK build attempt $attempt/$max_attempts"
             if flutter build apk --debug 2>&1 | tee "$log"; then
               test -s build/app/outputs/flutter-apk/app-debug.apk
               exit 0
             fi
-            if grep -Eq "org\\.gradle\\.kotlin\\.kotlin-dsl(:org\\.gradle\\.kotlin\\.kotlin-dsl\\.gradle\\.plugin)?|Plugin \\[id: 'org\\.gradle\\.kotlin\\.kotlin-dsl'" "$log"; then
-              if [[ "$attempt" -lt 3 ]]; then
-                echo "::warning::Gradle Kotlin DSL plugin resolution failed; retrying after a short delay."
-                sleep $((attempt * 20))
+
+            # Maven Central / Gradle Plugin Portal can temporarily rate-limit
+            # hosted runners (HTTP 429). Flutter may retry once internally;
+            # retry the whole Gradle build with backoff while preserving the
+            # runner's Gradle dependency cache between attempts.
+            if grep -Eqi \
+              "HTTP[^[:alnum:]]*429|status code 429|Too Many Requests|status code 5[0-9][0-9]|temporarily unavailable|connection timed out|Read timed out|Could not GET .*https?://" "$log"; then
+              if [[ "$attempt" -lt "$max_attempts" ]]; then
+                wait_seconds=$((attempt * 30))
+                echo "::warning::Transient Gradle repository/network failure detected; retrying in ${wait_seconds}s (attempt $((attempt + 1))/$max_attempts)."
+                sleep "$wait_seconds"
                 continue
               fi
             fi
-            echo "::error::Debug APK build failed for a non-retryable error or after 3 plugin-resolution attempts."
+            echo "::error::Debug APK build failed for a non-retryable error or after $max_attempts network retries."
             exit 1
           done
           exit 1
